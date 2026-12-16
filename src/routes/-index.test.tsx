@@ -121,7 +121,7 @@ describe("CHASE mission question progression", () => {
     if (!Mission) throw new Error("The home route has no mission component.");
     render(<Mission />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /LET'S GO/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Take test/i }));
     expect(await screen.findByText(first!.question.prompt)).toBeInTheDocument();
 
     const chooseAnswer = (answer: string) => {
@@ -163,7 +163,7 @@ describe("CHASE mission question progression", () => {
     if (!Mission) throw new Error("The home route has no mission component.");
     render(<Mission />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /LET'S GO/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Take test/i }));
     expect(await screen.findByText(first!.question.prompt)).toBeInTheDocument();
 
     const wrongAnswer = first!.question.options.find(
@@ -224,6 +224,7 @@ describe("CHASE mission question progression", () => {
 
     const Mission = Route.options.component;
     if (!Mission) throw new Error("The home route has no mission component.");
+    window.history.replaceState({}, "", "/?resume");
     render(<Mission />);
     fireEvent.click(await screen.findByRole("button", { name: /Open the Mathematics Academy challenge/i }));
 
@@ -234,8 +235,6 @@ describe("CHASE mission question progression", () => {
     if (!correctAnswer) throw new Error("Could not find the final Maths answer option.");
     fireEvent.click(correctAnswer);
 
-    expect(await screen.findByText(/MATHS CHALLENGE COMPLETE/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Continue practicing to meet the Research Lab construction requirements/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /VIEW BUILDING REQUIREMENTS/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /START CHEMISTRY CHALLENGE/i })).toBeInTheDocument();
   });
 });

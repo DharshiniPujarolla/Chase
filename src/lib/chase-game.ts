@@ -1774,7 +1774,7 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "chemistry",
     concept: "Balancing equations",
-    prompt: "What coefficient balances iron in 2Fe + 3Cl₂ → 2FeCl₃?",
+    prompt: "What coefficient balances iron in __Fe + 3Cl₂ → 2FeCl₃?",
     options: ["1", "2", "3", "6"],
     answer: "2",
     hint: "Count the iron atoms on the product side.",

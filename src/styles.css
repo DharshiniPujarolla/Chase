@@ -497,3 +497,27 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.neighbourhood { width: min(1280px, calc(100% - 32px)); margin: 16px auto; padding: 16px 20px; border: 1px solid #d9dcc3; border-radius: 14px; background: #fffdf2; color: #173f2a; }
+.neighbourhood h2 { font-weight: 800; }
+.neighbourhood p { font-size: 13px; margin-bottom: 12px; }
+.neighbourhood ul { display: flex; flex-wrap: wrap; gap: 10px; }
+.neighbourhood li { display: grid; place-items: center; gap: 4px; width: 92px; height: 78px; border-radius: 10px; background: #dcebc4; font-size: 12px; font-weight: 700; }
+.neighbourhood li.next { background: none; border: 2px dashed #9aab7c; }
+.neighbourhood + * { margin-bottom: 96px; }
+
+.tracker { width: min(1280px, calc(100% - 32px)); margin: 12px auto; color: #173f2a; }
+.tracker ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.tracker li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px; border-radius: 12px; text-align: center; font-size: 13px; border: 2px solid transparent; }
+.tracker .done { background: #dcebc4; }
+.tracker .current { background: #fffdf2; border-color: #d98a1c; }
+.tracker .locked { background: #e7e6dc; color: #5f685f; }
+.tracker button { background: #123f29; color: #fff; border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
+.tracker p { text-align: center; font-weight: 700; margin-top: 8px; }
+
+/* Finished buildings stand on the open green. */
+.world-scene .research-hotspot.built, .world-scene .chemical-hotspot.built, .world-scene .coding-hotspot.built { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 2px; width: auto; height: auto; padding: 0; right: auto; bottom: auto; transform: translate(-50%, -50%); }
+.world-scene .research-hotspot.built { left: 27%; top: 32%; --wall: #7fb3d5; }
+.world-scene .chemical-hotspot.built { left: 37%; top: 52%; --wall: #c39bd3; }
+.world-scene .coding-hotspot.built { left: 26%; top: 68%; --wall: #f5b041; }
+.research-hotspot.built::before, .chemical-hotspot.built::before, .coding-hotspot.built::before { content: ""; width: clamp(34px, 7vw, 92px); aspect-ratio: 1; clip-path: polygon(50% 0, 100% 38%, 90% 38%, 90% 100%, 10% 100%, 10% 38%, 0 38%); background: linear-gradient(#8e3b2e 0 38%, transparent 38%), linear-gradient(#3d2b1f, #3d2b1f) 50% 100% / 22% 30% no-repeat, linear-gradient(#fff6c8, #fff6c8) 25% 55% / 18% 16% no-repeat, linear-gradient(#fff6c8, #fff6c8) 75% 55% / 18% 16% no-repeat, var(--wall); }

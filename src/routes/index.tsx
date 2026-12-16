@@ -1,3 +1,5 @@
+import MissionTracker from "../components/missiontracker";
+import Neighbourhood from "../components/neighbourhood";
 import WeakTopicAnalysis from "../components/weaktopicanalysis";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -80,6 +82,12 @@ export const Route = createFileRoute("/")({
   }),
   component: GameHome,
 });
+
+// Stable per question, so the order does not jump between renders.
+function orderOptions(id: string, options: readonly string[]) {
+  const shift = [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 0) % options.length;
+  return [...options.slice(shift), ...options.slice(0, shift)];
+}
 
 type Panel = "mission" | "building" | "town" | "buddy" | null;
 type BuddyMessage = { role: "buddy" | "player"; topic?: string; text: string };
@@ -214,7 +222,8 @@ function GameHome() {
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(SAVE_KEY);
+      const resume = window.location.search.includes("resume");
+      const saved = resume ? window.localStorage.getItem(SAVE_KEY) : null;
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
         const restored = restoreGameProgress(parsed);
@@ -237,6 +246,24 @@ function GameHome() {
       // Keep the current session playable when storage is full or disabled.
     }
   }, [progress, saveReady]);
+
+  // Passing a test builds its building straight away, so nobody gets stuck on coin or XP costs.
+  useEffect(() => {
+    const rewards = [
+      ["quiz-complete:mathematics", "research-lab"],
+      ["quiz-complete:chemistry", "chemical-lab"],
+      ["quiz-complete:computer-science", "coding-workshop"],
+    ] as const;
+    const earned = rewards.find(([event, id]) => progress.rewardEvents.includes(event) && !progress.townBuildings[id].completed);
+    if (!earned) return;
+    const id = earned[1];
+    setProgress((current) => ({
+      ...current,
+      townBuildings: { ...current.townBuildings, [id]: { ...current.townBuildings[id], completed: true, status: "completed" } },
+    }));
+    setPanel(null);
+    setBuildingNotice(id);
+  }, [progress]);
 
   useEffect(() => {
     buddyEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -361,12 +388,12 @@ function GameHome() {
     setBuddyMessages((messages) => [...messages, { role: "player", text: normalizedPrompt }]);
 
     const activeChallenge = question ? { concept: question.concept, hint: question.hint } : null;
-    const previousMessages = buddyMessages.slice(-7).map((item) => ({
+    const previousMessages = buddyMessages.filter((item) => !("topic" in item && item.topic === "AI response unavailable")).slice(-3).map((item) => ({
       role: item.role === "player" ? "user" : "assistant",
-      content: item.text,
+      content: item.text.slice(0, 900),
     }));
     const lowerPrompt = normalizedPrompt.toLowerCase();
-    const intent = lowerPrompt.includes("practice") || lowerPrompt.includes("question")
+    const intent = /\b(practice|quiz me|(give|ask) me .*question|another question)\b/.test(lowerPrompt)
       ? "practice"
       : lowerPrompt.includes("hint")
         ? "hint"
@@ -537,10 +564,6 @@ function GameHome() {
 
   return (
     <main className="game-shell">
-      <WeakTopicAnalysis
-        progress={progress}
-        onPractice={(subject, conceptId) => openMission(subject, conceptId)}
-      />
       <header className="game-topbar">
         <a className="brand-lockup" href="/" aria-label="CHASE town home">
           <span className="brand-mark"><Zap size={18} fill="currentColor" /></span>
@@ -568,15 +591,15 @@ function GameHome() {
         <div className="resource-list">
           <div className="resource-pill"><span className="resource-icon coin"><Coins size={17} /></span><span><b>{progress.coins}</b><small>COINS</small></span><Button variant="ghost" size="icon" aria-label="Earn coins" onClick={() => openMission()}>+</Button></div>
           <div className="resource-pill"><span className="resource-icon wire"><Bolt size={17} /></span><span><b>{progress.wire}</b><small>WIRE</small></span></div>
-          <div className="resource-pill"><span className="resource-icon heart"><Heart size={17} fill="currentColor" /></span><span><b>5</b><small>ENERGY</small></span><Button variant="ghost" size="icon" aria-label="Energy refill">+</Button></div>
+          <div className="resource-pill"><span className="resource-icon heart"><Heart size={17} fill="currentColor" /></span><span><b>5</b><small>ENERGY</small></span></div>
         </div>
       </section>
 
-      <section className="town-toolbar" aria-label="Current mission">
-        <div className="mission-stamp"><span className="mission-icon"><Zap size={17} fill="currentColor" /></span><div><small>MAIN MISSION</small><strong>{currentObjective}</strong></div></div>
-        <div className="mission-status"><span className={mathsQuizComplete ? "mission-check done" : "mission-check"}>{mathsQuizComplete ? <Check size={12} /> : "1"}</span><span>{powerStationComplete ? currentObjective : "Physics · Electricity"}</span></div>
-        <Button className="mission-cta" size="sm" onClick={startCurrentObjective}>{objectiveAction}<ChevronRight size={15} /></Button>
-      </section>
+      <MissionTracker
+        done={[powerStationComplete, researchLabComplete, chemistryLabComplete, codingStudioComplete]}
+        progress={[`${progress.repair}%`, `${mathsQuestionsCompleted}/3`, `${chemistryQuestionsCompleted}/3`, `${codingQuestionsCompleted}/3`]}
+        onStart={(subject) => openMission(subject)}
+      />
 
       <section className="world-frame" aria-label="Brightbridge town map">
         <div className="world-scene">
@@ -594,17 +617,8 @@ function GameHome() {
             <span className="house-caption"><Heart size={12} fill="currentColor" /> {isPowered ? "HOME, SWEET HOME" : "WAITING FOR LIGHTS"}</span>
           </Button>
 
-          {progress.builtWorkshop ? (
-            <Button className="map-hotspot workshop-hotspot built" variant="ghost" aria-label="Visit your new workshop" onClick={() => { setPanel("building"); setMessage("Your workshop is ready for its first project!"); }}>
-              <span className="hotspot-caption"><Factory size={13} /> MY WORKSHOP</span>
-            </Button>
-          ) : (
-            <Button className="map-hotspot workshop-hotspot" variant="ghost" aria-label="Build a workshop" onClick={() => setPanel("building")}>
-              <span className="build-site"><Hammer size={16} /><b>+</b></span><span className="hotspot-caption">BUILD WORKSHOP</span>
-            </Button>
-          )}
 
-          {powerStationComplete && (
+          {powerStationComplete && !researchLabComplete && (
             <Button
               className={`map-hotspot academy-hotspot ${townBuildings.find((building) => building.id === "math-centre")?.status === "completed" ? "built" : "plot"} ${buildingNotice === "math-centre" ? "arriving" : ""}`}
               variant="ghost"
@@ -664,6 +678,13 @@ function GameHome() {
         <div className="town-footer-left"><span className="town-heart"><Heart size={15} fill="currentColor" /></span><span><strong>Little town, big ideas.</strong><small>Every bright idea helps the whole town.</small></span></div>
         <div className="town-mini-stats"><span><Trees size={15} /> {visibleBuildingCount} buildings</span><span><Sparkles size={15} /> {progress.repair}% restored</span></div>
       </section>
+
+      <Neighbourhood correct={Object.values(progress.subjectStats).reduce((n, x) => n + x.correct, 0)} />
+
+      <WeakTopicAnalysis
+        progress={progress}
+        onPractice={(subject, conceptId) => openMission(subject, conceptId)}
+      />
 
       <nav className="bottom-nav" aria-label="Town navigation">
         {[
@@ -831,7 +852,7 @@ function GameHome() {
                       </div>
                       <p className={selectedSubject === "computer-science" ? "code-prompt" : undefined}>{question.prompt}</p>
                       <div className="answer-list">
-                        {question.options.map((option, index) => {
+                        {orderOptions(question.id, question.options).map((option, index) => {
                           const isCorrectChoice = selectedAnswer && option === question.answer;
                           const isWrongChoice = selectedAnswer === option && option !== question.answer;
                           return (
@@ -892,7 +913,7 @@ function GameHome() {
           </DialogHeader>
 
           <div className="field-guide-list">
-            {townBuildings.map((building) => {
+            {townBuildings.filter((b) => b.id !== "workshop" && b.id !== "math-centre").map((building) => {
               const canAfford = progress.coins >= building.cost && progress.materials >= building.materials;
               const buttonLabel = building.status === "completed"
                 ? "READY"
