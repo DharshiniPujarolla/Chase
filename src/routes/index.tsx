@@ -38,11 +38,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import townArtwork from "@/assets/chase-town.jpg";
+import mathsAcademyArtwork from "@/assets/mathematics-academy.png";
+import researchLabArtwork from "@/assets/research-lab.png";
+import chemicalLabArtwork from "@/assets/chemical-lab.png";
+import codingStudioArtwork from "@/assets/coding-studio.png";
 import {
   answerQuestion,
   buildWorkshop,
   completeSubjectQuiz,
   getCompletedSubjectQuestionCount,
+  getSubjectQuizQuestionCount,
   getNextQuestion,
   getNextQuestionSelection,
   getQuestionForRetry,
@@ -69,7 +74,8 @@ export const Route = createFileRoute("/")({
       { title: "CHASE — Brightbridge Town" },
       {
         name: "description",
-        content: "Restore the power station, solve Physics missions, and grow a bright little town in CHASE.",
+        content:
+          "Restore the power station, solve Physics missions, and grow a bright little town in CHASE.",
       },
       { property: "og:title", content: "CHASE — Brightbridge Town" },
       {
@@ -104,6 +110,8 @@ function GameHome() {
   const [questionMode, setQuestionMode] = useState<"new" | "remedial" | "retry">("new");
   const [displayedQuestionIds, setDisplayedQuestionIds] = useState<string[]>([]);
   const [showHint, setShowHint] = useState(false);
+  const [adaptiveQuestionLoading, setAdaptiveQuestionLoading] = useState(false);
+  const adaptiveRequestRef = useRef(0);
   const [message, setMessage] = useState("");
   const [missionComplete, setMissionComplete] = useState(false);
   const [navigation, setNavigation] = useState("Town");
@@ -111,33 +119,52 @@ function GameHome() {
   const [buildingNotice, setBuildingNotice] = useState<BuildingId | null>(null);
   const [buddyPrompt, setBuddyPrompt] = useState("");
   const [buddyLoading, setBuddyLoading] = useState(false);
-  const [buddyMessages, setBuddyMessages] = useState<BuddyMessage[]>([{
-    role: "buddy",
-    topic: "Your friendly STEM guide",
-    text: "Hi! I can explain a concept, give you an example, or offer a hint. Try asking about Ohm's law, fractions, quadratics, chemical reactions, binary search trees, or C++ loops.",
-  }]);
+  const [buddyMessages, setBuddyMessages] = useState<BuddyMessage[]>([
+    {
+      role: "buddy",
+      topic: "Your friendly STEM guide",
+      text: "Hi! I can explain a concept, give you an example, or offer a hint. Try asking about Ohm's law, fractions, quadratics, chemical reactions, binary search trees, or C++ loops.",
+    },
+  ]);
   const buddyEndRef = useRef<HTMLDivElement>(null);
   const buddyRequestInFlightRef = useRef(false);
-  const [question, setQuestion] = useState<PhysicsQuestion | null>(() => getNextQuestion(INITIAL_PROGRESS, "physics"));
+  const [question, setQuestion] = useState<PhysicsQuestion | null>(() =>
+    getNextQuestion(INITIAL_PROGRESS, "physics"),
+  );
   const isPowered = progress.repair >= 100;
   const powerStationComplete = progress.rewardEvents.includes("mission-complete:power-station");
   const townBuildings = getVisibleTownBuildings(progress);
   const mathsQuizComplete = progress.rewardEvents.includes("quiz-complete:mathematics");
   const chemistryQuizComplete = progress.rewardEvents.includes("quiz-complete:chemistry");
   const codingQuizComplete = progress.rewardEvents.includes("quiz-complete:computer-science");
-  const chemistryLabComplete = townBuildings.find((building) => building.id === "chemical-lab")?.status === "completed";
-  const codingStudioComplete = townBuildings.find((building) => building.id === "coding-workshop")?.status === "completed";
-  const researchLabComplete = townBuildings.find((building) => building.id === "research-lab")?.status === "completed";
-  const mathsQuestionsCompleted = Math.min(3, getCompletedSubjectQuestionCount(progress, "mathematics"));
-  const chemistryQuestionsCompleted = Math.min(3, getCompletedSubjectQuestionCount(progress, "chemistry"));
-  const codingQuestionsCompleted = Math.min(3, getCompletedSubjectQuestionCount(progress, "computer-science"));
-  const completionBuildingId: BuildingId | null = selectedSubject === "mathematics"
-    ? "research-lab"
-    : selectedSubject === "chemistry"
-      ? "chemical-lab"
-      : selectedSubject === "computer-science"
-        ? "coding-workshop"
-        : null;
+  const chemistryLabComplete =
+    townBuildings.find((building) => building.id === "chemical-lab")?.status === "completed";
+  const codingStudioComplete =
+    townBuildings.find((building) => building.id === "coding-workshop")?.status === "completed";
+  const researchLabComplete =
+    townBuildings.find((building) => building.id === "research-lab")?.status === "completed";
+  const mathsAcademyComplete =
+    townBuildings.find((building) => building.id === "math-centre")?.status === "completed";
+  const mathsQuestionsCompleted = Math.min(
+    3,
+    getCompletedSubjectQuestionCount(progress, "mathematics"),
+  );
+  const chemistryQuestionsCompleted = Math.min(
+    10,
+    getCompletedSubjectQuestionCount(progress, "chemistry"),
+  );
+  const codingQuestionsCompleted = Math.min(
+    10,
+    getCompletedSubjectQuestionCount(progress, "computer-science"),
+  );
+  const completionBuildingId: BuildingId | null =
+    selectedSubject === "mathematics"
+      ? "research-lab"
+      : selectedSubject === "chemistry"
+        ? "chemical-lab"
+        : selectedSubject === "computer-science"
+          ? "coding-workshop"
+          : null;
   const completionBuilding = completionBuildingId
     ? townBuildings.find((building) => building.id === completionBuildingId)
     : undefined;
@@ -145,7 +172,9 @@ function GameHome() {
     ? getTownBuildingState(progress, completionBuildingId)
     : null;
   const currentObjective = !powerStationComplete
-    ? isPowered ? "Finish the Power Station repairs" : "Restore the Power Station"
+    ? isPowered
+      ? "Finish the Power Station repairs"
+      : "Restore the Power Station"
     : !mathsQuizComplete
       ? "Complete the Mathematics Academy challenge"
       : !researchLabComplete
@@ -196,16 +225,90 @@ function GameHome() {
       excludedQuestionIds,
       targetConceptId,
     );
-    setQuestion(selection?.question ?? null);
+    const requireGeneratedQuestion = Boolean(targetConceptId);
+    // Learning Analysis practice must show a fresh AI question, never the bank seed.
+    setQuestion(requireGeneratedQuestion ? null : selection?.question ?? null);
     setQuestionMode(selection?.mode ?? "new");
-    if (selection) {
-      setDisplayedQuestionIds((displayed) =>
-        displayed.includes(selection.question.id)
-          ? displayed
-          : [...displayed, selection.question.id],
-      );
+    if (!selection) {
+      setAdaptiveQuestionLoading(false);
+      return null;
     }
-    return selection?.question ?? null;
+    setDisplayedQuestionIds((displayed) =>
+      displayed.includes(selection.question.id) ? displayed : [...displayed, selection.question.id],
+    );
+
+    // The bank selection supplies the concept metadata and fallback for ordinary challenges.
+    // Learning Analysis practice is strict: only the freshly generated Gemini question is shown.
+    const requestId = ++adaptiveRequestRef.current;
+    const conceptStats = progress.subjectStats[subject].concepts[selection.question.conceptId];
+    setAdaptiveQuestionLoading(true);
+    void fetch("/api/stem-buddy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        task: "adaptive-quiz-question",
+        subject,
+        conceptId: selection.question.conceptId,
+        concept: selection.question.concept,
+        difficulty: conceptStats?.difficulty ?? selection.question.level,
+        mastery: conceptStats?.mastery ?? 0,
+        recentPerformance: conceptStats?.recentPerformance ?? [],
+        previousQuestionId,
+        previousQuestionText: question?.prompt,
+        excludePrompts: displayedQuestionIds.slice(-8),
+      }),
+    })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const payload: unknown = await response.json();
+        if (!isObjectRecord(payload) || !isObjectRecord(payload["question"])) return null;
+        const candidate = payload["question"];
+        const candidateOptions = candidate["options"];
+        const candidateLevel = candidate["level"];
+        if (
+          typeof candidate["id"] !== "string" ||
+          typeof candidate["prompt"] !== "string" ||
+          typeof candidate["answer"] !== "string" ||
+          typeof candidate["hint"] !== "string" ||
+          typeof candidate["explanation"] !== "string" ||
+          !["easy", "medium", "hard"].includes(String(candidate["difficulty"])) ||
+          typeof candidate["concept"] !== "string" ||
+          typeof candidate["conceptId"] !== "string" ||
+          !Array.isArray(candidateOptions) ||
+          candidateOptions.length !== 4 ||
+          !candidateOptions.every((option) => typeof option === "string") ||
+          !candidateOptions.includes(candidate["answer"]) ||
+          typeof candidateLevel !== "number" ||
+          ![1, 2, 3].includes(candidateLevel) ||
+          candidate["subject"] !== subject ||
+          candidate["conceptId"] !== selection.question.conceptId
+        )
+          return null;
+        return candidate as PhysicsQuestion;
+      })
+      .then((generated) => {
+        if (adaptiveRequestRef.current !== requestId) return;
+        if (!generated) {
+          if (requireGeneratedQuestion) {
+            setQuestion(null);
+            setMessage("Gemini couldn't generate a fresh question for this topic. Please try Practice again.");
+          }
+          return;
+        }
+        setQuestion(generated);
+        setQuestionMode("new");
+        setDisplayedQuestionIds((displayed) => [...displayed, generated.id]);
+      })
+      .catch(() => {
+        if (requireGeneratedQuestion && adaptiveRequestRef.current === requestId) {
+          setQuestion(null);
+          setMessage("Gemini couldn't generate a fresh question for this topic. Please try Practice again.");
+        }
+      })
+      .finally(() => {
+        if (adaptiveRequestRef.current === requestId) setAdaptiveQuestionLoading(false);
+      });
+    return selection.question;
   }
 
   function toggleQuestionHint() {
@@ -214,11 +317,12 @@ function GameHome() {
     }
     setShowHint((shown) => !shown);
   }
-  const missionLocked = selectedSubject === "chemistry"
-    ? !researchLabComplete
-    : selectedSubject === "computer-science"
-      ? !chemistryLabComplete
-      : false;
+  const missionLocked =
+    selectedSubject === "chemistry"
+      ? !researchLabComplete
+      : selectedSubject === "computer-science"
+        ? !chemistryLabComplete
+        : false;
 
   useEffect(() => {
     try {
@@ -254,12 +358,18 @@ function GameHome() {
       ["quiz-complete:chemistry", "chemical-lab"],
       ["quiz-complete:computer-science", "coding-workshop"],
     ] as const;
-    const earned = rewards.find(([event, id]) => progress.rewardEvents.includes(event) && !progress.townBuildings[id].completed);
+    const earned = rewards.find(
+      ([event, id]) =>
+        progress.rewardEvents.includes(event) && !progress.townBuildings[id].completed,
+    );
     if (!earned) return;
     const id = earned[1];
     setProgress((current) => ({
       ...current,
-      townBuildings: { ...current.townBuildings, [id]: { ...current.townBuildings[id], completed: true, status: "completed" } },
+      townBuildings: {
+        ...current.townBuildings,
+        [id]: { ...current.townBuildings[id], completed: true, status: "completed" },
+      },
     }));
     setPanel(null);
     setBuildingNotice(id);
@@ -270,6 +380,8 @@ function GameHome() {
   }, [buddyMessages, buddyLoading]);
 
   function openMission(subject: Subject = "physics", targetConceptId?: string) {
+    adaptiveRequestRef.current += 1;
+    setAdaptiveQuestionLoading(false);
     if (subject === "mathematics" && !powerStationComplete) {
       setSelectedSubject("physics");
       setSelectedAnswer(null);
@@ -288,27 +400,29 @@ function GameHome() {
     setDisplayedQuestionIds([]);
     setShowHint(false);
     setMessage("");
-    const requiredBuilding = subject === "chemistry"
-      ? "research-lab"
-      : subject === "computer-science"
-        ? "chemical-lab"
-        : null;
+    const requiredBuilding =
+      subject === "chemistry"
+        ? "research-lab"
+        : subject === "computer-science"
+          ? "chemical-lab"
+          : null;
     const requiredBuildingName = requiredBuilding
       ? townBuildings.find((building) => building.id === requiredBuilding)?.name
       : null;
-    const locked = requiredBuilding !== null
-      && townBuildings.find((building) => building.id === requiredBuilding)?.status !== "completed";
+    const locked =
+      requiredBuilding !== null &&
+      townBuildings.find((building) => building.id === requiredBuilding)?.status !== "completed";
     if (locked) {
       setQuestion(null);
       setQuestionMode("new");
       setMissionComplete(false);
-      setMessage(`${requiredBuildingName ?? "The previous building"} must be constructed before this mission unlocks.`);
+      setMessage(
+        `${requiredBuildingName ?? "The previous building"} must be constructed before this mission unlocks.`,
+      );
       setPanel("mission");
       return;
     }
-    const completed = subject === "physics"
-      ? powerStationComplete
-      : isQuizSubjectComplete(subject);
+    const completed = subject === "physics" ? powerStationComplete : isQuizSubjectComplete(subject);
     setMissionComplete(completed);
     selectMissionQuestion(subject, undefined, [], targetConceptId);
     setPanel("mission");
@@ -322,21 +436,27 @@ function GameHome() {
       remedial: questionMode === "remedial",
     });
     if (result.correct) {
-      const nextProgress = selectedSubject === "physics"
-        ? result.progress
-        : completeSubjectQuiz(result.progress, selectedSubject);
+      const nextProgress =
+        selectedSubject === "physics"
+          ? result.progress
+          : completeSubjectQuiz(result.progress, selectedSubject);
       const completionEvent = getSubjectQuizCompletionEvent(selectedSubject);
-      const completedNow = completionEvent !== null
-        && !progress.rewardEvents.includes(completionEvent)
-        && nextProgress.rewardEvents.includes(completionEvent);
+      const completedNow =
+        completionEvent !== null &&
+        !progress.rewardEvents.includes(completionEvent) &&
+        nextProgress.rewardEvents.includes(completionEvent);
       setProgress(nextProgress);
       if (completedNow) {
-        setMessage(`${selectedSubject === "mathematics" ? "Maths" : selectedSubject === "chemistry" ? "Chemistry" : "Coding"} challenge complete! +35 coins · +40 XP · +2 building materials`);
+        setMessage(
+          `${selectedSubject === "mathematics" ? "Maths" : selectedSubject === "chemistry" ? "Chemistry" : "Coding"} challenge complete! +35 coins · +40 XP · +2 building materials`,
+        );
         setMissionComplete(true);
       } else if (result.reward > 0) {
-        setMessage(selectedSubject === "physics"
-          ? "That's it! +25 coins · +20 XP · +1 copper wire"
-          : "Correct! +25 coins · +20 XP · +1 building material");
+        setMessage(
+          selectedSubject === "physics"
+            ? "That's it! +25 coins · +20 XP · +1 copper wire"
+            : "Correct! +25 coins · +20 XP · +1 building material",
+        );
       } else {
         setMessage("Correct! This question's reward was already collected.");
       }
@@ -344,7 +464,9 @@ function GameHome() {
       setProgress(result.progress);
       setShowHint(true);
       setProgress((current) => recordQuestionHint(current, question));
-      setMessage(`Not quite. ${question.explanation} A hint is shown below. Try this question again or choose another question.`);
+      setMessage(
+        `Not quite. ${question.explanation} A hint is shown below. Try this question again or choose another question.`,
+      );
     }
   }
 
@@ -388,12 +510,17 @@ function GameHome() {
     setBuddyMessages((messages) => [...messages, { role: "player", text: normalizedPrompt }]);
 
     const activeChallenge = question ? { concept: question.concept, hint: question.hint } : null;
-    const previousMessages = buddyMessages.filter((item) => !("topic" in item && item.topic === "AI response unavailable")).slice(-3).map((item) => ({
-      role: item.role === "player" ? "user" : "assistant",
-      content: item.text.slice(0, 900),
-    }));
+    const previousMessages = buddyMessages
+      .filter((item) => !("topic" in item && item.topic === "AI response unavailable"))
+      .slice(-3)
+      .map((item) => ({
+        role: item.role === "player" ? "user" : "assistant",
+        content: item.text.slice(0, 900),
+      }));
     const lowerPrompt = normalizedPrompt.toLowerCase();
-    const intent = /\b(practice|quiz me|(give|ask) me .*question|another question)\b/.test(lowerPrompt)
+    const intent = /\b(practice|quiz me|(give|ask) me .*question|another question)\b/.test(
+      lowerPrompt,
+    )
       ? "practice"
       : lowerPrompt.includes("hint")
         ? "hint"
@@ -427,26 +554,35 @@ function GameHome() {
         responseBody.answer.trim()
       ) {
         answer = responseBody.answer.trim();
-      } else if (!response.ok && isObjectRecord(responseBody) && isObjectRecord(responseBody.error)) {
+      } else if (
+        !response.ok &&
+        isObjectRecord(responseBody) &&
+        isObjectRecord(responseBody.error)
+      ) {
         const code = responseBody.error.code;
         const serverMessage = responseBody.error.message;
-        errorMessage = code === "AI_PROVIDER_NOT_CONFIGURED"
-          ? "Gemini is not configured on the server. Add GEMINI_API_KEY to the server environment and restart it."
-          : typeof serverMessage === "string"
-            ? serverMessage
-            : "The AI service could not answer this request. Please try again.";
+        errorMessage =
+          code === "AI_PROVIDER_NOT_CONFIGURED"
+            ? "Gemini is not configured on the server. Add GEMINI_API_KEY to the server environment and restart it."
+            : typeof serverMessage === "string"
+              ? serverMessage
+              : "The AI service could not answer this request. Please try again.";
       } else if (response.ok) {
         errorMessage = "Gemini returned an empty or unreadable answer. Please try again.";
       } else {
         errorMessage = `Stem Buddy could not answer this request (HTTP ${response.status}). Please try again.`;
       }
     } catch {
-      errorMessage = "Stem Buddy could not reach the AI endpoint. Check the development server connection.";
+      errorMessage =
+        "Stem Buddy could not reach the AI endpoint. Check the development server connection.";
     }
 
     if (answer) {
       setBuddyPrompt("");
-      setBuddyMessages((messages) => [...messages, { role: "buddy", topic: "Stem Buddy · AI response", text: answer }]);
+      setBuddyMessages((messages) => [
+        ...messages,
+        { role: "buddy", topic: "Stem Buddy · AI response", text: answer },
+      ]);
     } else {
       setBuddyPrompt(normalizedPrompt);
       setBuddyMessages((messages) => [
@@ -477,7 +613,9 @@ function GameHome() {
     setQuestionMode("retry");
     setSelectedAnswer(null);
     setShowHint(false);
-    setMessage("Reviewing a previously missed question. A retry can earn its one-time question reward, but does not count as new mastery evidence.");
+    setMessage(
+      "Reviewing a previously missed question. A retry can earn its one-time question reward, but does not count as new mastery evidence.",
+    );
     setMissionComplete(false);
   }
 
@@ -494,7 +632,9 @@ function GameHome() {
   function purchaseTownBuilding(buildingId: BuildingId) {
     const next = purchaseBuilding(progress, buildingId);
     if (!next) {
-      setMessage("That building is still locked. Learn more, build mastery, and gather the needed resources.");
+      setMessage(
+        "That building is still locked. Learn more, build mastery, and gather the needed resources.",
+      );
       return;
     }
 
@@ -525,115 +665,250 @@ function GameHome() {
   const constructionBuilding = buildingNotice
     ? townBuildings.find((building) => building.id === buildingNotice)
     : null;
-  const visibleBuildingCount = 5
-    + Number(progress.builtWorkshop)
-    + townBuildings.filter(
+  const visibleBuildingCount =
+    5 +
+    Number(progress.builtWorkshop) +
+    townBuildings.filter(
       (building) =>
         building.status === "completed" &&
         building.id !== "power-station" &&
         building.id !== "workshop",
     ).length;
-  const currentSubjectQuestionCount = Math.min(3, getCompletedSubjectQuestionCount(progress, selectedSubject));
-  const currentSubjectTitle = selectedSubject === "mathematics"
-    ? "Maths"
-    : selectedSubject === "chemistry"
-      ? "Chemistry"
+  const selectedSubjectQuestionTarget = getSubjectQuizQuestionCount(selectedSubject);
+  const currentSubjectQuestionCount = Math.min(
+    selectedSubjectQuestionTarget,
+    getCompletedSubjectQuestionCount(progress, selectedSubject),
+  );
+  const currentSubjectTitle =
+    selectedSubject === "mathematics"
+      ? "Maths"
+      : selectedSubject === "chemistry"
+        ? "Chemistry"
+        : selectedSubject === "computer-science"
+          ? "Coding"
+          : "Physics";
+  const selectedSubjectBuilding =
+    selectedSubject === "chemistry"
+      ? "Chemical Laboratory"
       : selectedSubject === "computer-science"
-        ? "Coding"
-        : "Physics";
-  const selectedSubjectBuilding = selectedSubject === "chemistry"
-    ? "Chemical Laboratory"
-    : selectedSubject === "computer-science"
-      ? "Coding Studio"
-      : selectedSubject === "mathematics"
-        ? "Mathematics Academy"
-        : "Power Station";
+        ? "Coding Studio"
+        : selectedSubject === "mathematics"
+          ? "Mathematics Academy"
+          : "Power Station";
   const objectiveAction = !powerStationComplete
     ? "LET'S GO"
     : !mathsQuizComplete
-        ? "MATHS CHALLENGE"
-        : !researchLabComplete
-          ? "TOWN GOALS"
-          : !chemistryQuizComplete
-            ? "CHEMISTRY CHALLENGE"
-            : !chemistryLabComplete
-              ? "TOWN GOALS"
-              : !codingQuizComplete
-                ? "CODING CHALLENGE"
-                : "TOWN GOALS";
+      ? "MATHS CHALLENGE"
+      : !researchLabComplete
+        ? "TOWN GOALS"
+        : !chemistryQuizComplete
+          ? "CHEMISTRY CHALLENGE"
+          : !chemistryLabComplete
+            ? "TOWN GOALS"
+            : !codingQuizComplete
+              ? "CODING CHALLENGE"
+              : "TOWN GOALS";
 
   return (
     <main className="game-shell">
       <header className="game-topbar">
         <a className="brand-lockup" href="/" aria-label="CHASE town home">
-          <span className="brand-mark"><Zap size={18} fill="currentColor" /></span>
+          <span className="brand-mark">
+            <Zap size={18} fill="currentColor" />
+          </span>
           <span className="brand-name">CHASE</span>
           <span className="brand-place">BRIGHTBRIDGE</span>
         </a>
-        <div className="town-name"><span className="online-dot" /> YOUR TOWN <strong>Brightbridge</strong></div>
+        <div className="town-name">
+          <span className="online-dot" /> YOUR TOWN <strong>Brightbridge</strong>
+        </div>
         <div className="topbar-actions">
-          <Button variant="ghost" size="icon" aria-label="Open Stem Buddy" onClick={() => setPanel("buddy")}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Open Stem Buddy"
+            onClick={() => setPanel("buddy")}
+          >
             <MessageCircle />
           </Button>
-          <Button variant="ghost" size="icon" aria-label="Town menu" onClick={() => setPanel("town")}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Town menu"
+            onClick={() => setPanel("town")}
+          >
             <Menu />
           </Button>
-          <span className="avatar-mark" aria-label="Level 1 player"><GraduationCap size={18} /></span>
+          <span className="avatar-mark" aria-label="Level 1 player">
+            <GraduationCap size={18} />
+          </span>
         </div>
       </header>
 
       <section className="status-strip" aria-label="Town resources">
         <div className="level-display">
           <span className="level-badge">{progress.level}</span>
-          <div className="level-copy"><strong>APPRENTICE</strong><span>{progress.xp} / {progress.level * 100} XP</span></div>
-          <div className="xp-track"><span style={{ width: `${percentToLevel}%` }} /></div>
+          <div className="level-copy">
+            <strong>APPRENTICE</strong>
+            <span>
+              {progress.xp} / {progress.level * 100} XP
+            </span>
+          </div>
+          <div className="xp-track">
+            <span style={{ width: `${percentToLevel}%` }} />
+          </div>
         </div>
         <div className="resource-list">
-          <div className="resource-pill"><span className="resource-icon coin"><Coins size={17} /></span><span><b>{progress.coins}</b><small>COINS</small></span><Button variant="ghost" size="icon" aria-label="Earn coins" onClick={() => openMission()}>+</Button></div>
-          <div className="resource-pill"><span className="resource-icon wire"><Bolt size={17} /></span><span><b>{progress.wire}</b><small>WIRE</small></span></div>
-          <div className="resource-pill"><span className="resource-icon heart"><Heart size={17} fill="currentColor" /></span><span><b>5</b><small>ENERGY</small></span></div>
+          <div className="resource-pill">
+            <span className="resource-icon coin">
+              <Coins size={17} />
+            </span>
+            <span>
+              <b>{progress.coins}</b>
+              <small>COINS</small>
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Earn coins"
+              onClick={() => openMission()}
+            >
+              +
+            </Button>
+          </div>
+          <div className="resource-pill">
+            <span className="resource-icon wire">
+              <Bolt size={17} />
+            </span>
+            <span>
+              <b>{progress.wire}</b>
+              <small>WIRE</small>
+            </span>
+          </div>
+          <div className="resource-pill">
+            <span className="resource-icon heart">
+              <Heart size={17} fill="currentColor" />
+            </span>
+            <span>
+              <b>5</b>
+              <small>ENERGY</small>
+            </span>
+          </div>
         </div>
       </section>
 
       <MissionTracker
-        done={[powerStationComplete, researchLabComplete, chemistryLabComplete, codingStudioComplete]}
-        progress={[`${progress.repair}%`, `${mathsQuestionsCompleted}/3`, `${chemistryQuestionsCompleted}/3`, `${codingQuestionsCompleted}/3`]}
+        done={[
+          powerStationComplete,
+          researchLabComplete,
+          chemistryLabComplete,
+          codingStudioComplete,
+        ]}
+        progress={[
+          `${progress.repair}%`,
+          `${mathsQuestionsCompleted}/3`,
+          `${chemistryQuestionsCompleted}/10`,
+          `${codingQuestionsCompleted}/10`,
+        ]}
         onStart={(subject) => openMission(subject)}
       />
 
       <section className="world-frame" aria-label="Brightbridge town map">
         <div className="world-scene">
-          <img className="town-artwork" src={townArtwork} alt="A leafy little town with cottages, a pond, gardens, and the broken power station" width={1536} height={1024} fetchPriority="high" />
+          <img
+            className="town-artwork"
+            src={townArtwork}
+            alt="A leafy little town with cottages, a pond, gardens, and the broken power station"
+            width={1536}
+            height={1024}
+            fetchPriority="high"
+          />
           <div className="scene-vignette" aria-hidden="true" />
-          {!isPowered && <div className="mission-pulse" aria-hidden="true"><span /></div>}
-          {isPowered && <div className="station-glow" aria-hidden="true"><Lightbulb size={23} /></div>}
+          {!isPowered && (
+            <div className="mission-pulse" aria-hidden="true">
+              <span />
+            </div>
+          )}
+          {isPowered && (
+            <div className="station-glow" aria-hidden="true">
+              <Lightbulb size={23} />
+            </div>
+          )}
 
-          <Button className="map-hotspot station-hotspot" variant="ghost" aria-label="Open the power station mission" onClick={() => openMission()}>
+          <Button
+            className="map-hotspot station-hotspot"
+            variant="ghost"
+            aria-label="Open the power station mission"
+            onClick={() => openMission()}
+          >
             {!isPowered && <span className="hotspot-marker">!</span>}
             <span className="hotspot-caption">{isPowered ? "POWER ON" : "POWER STATION"}</span>
           </Button>
 
-          <Button className="map-hotspot house-hotspot" variant="ghost" aria-label="Visit a cottage" onClick={() => { setPanel("building"); setMessage("A cozy home, ready for a little spark."); }}>
-            <span className="house-caption"><Heart size={12} fill="currentColor" /> {isPowered ? "HOME, SWEET HOME" : "WAITING FOR LIGHTS"}</span>
+          <Button
+            className="map-hotspot house-hotspot"
+            variant="ghost"
+            aria-label="Visit a cottage"
+            onClick={() => {
+              setPanel("building");
+              setMessage("A cozy home, ready for a little spark.");
+            }}
+          >
+            <span className="house-caption">
+              <Heart size={12} fill="currentColor" />{" "}
+              {isPowered ? "HOME, SWEET HOME" : "WAITING FOR LIGHTS"}
+            </span>
           </Button>
 
-
-          {powerStationComplete && !researchLabComplete && (
+          {powerStationComplete && (!researchLabComplete || mathsAcademyComplete) && (
             <Button
               className={`map-hotspot academy-hotspot ${townBuildings.find((building) => building.id === "math-centre")?.status === "completed" ? "built" : "plot"} ${buildingNotice === "math-centre" ? "arriving" : ""}`}
               variant="ghost"
-              aria-label={townBuildings.find((building) => building.id === "math-centre")?.status === "completed" ? "Visit the Mathematics Academy" : "Open the Mathematics Academy challenge"}
-              onClick={() => townBuildings.find((building) => building.id === "math-centre")?.status === "completed"
-                ? setPanel("building")
-                : mathsQuizComplete ? setPanel("building") : openMission("mathematics")}
+              aria-label={
+                mathsAcademyComplete
+                  ? "Visit the Mathematics Academy"
+                  : "Open the Mathematics Academy challenge"
+              }
+              onClick={() =>
+                mathsAcademyComplete
+                  ? setPanel("building")
+                  : mathsQuizComplete
+                    ? setPanel("building")
+                    : openMission("mathematics")
+              }
             >
-              <span className="hotspot-caption"><GraduationCap size={13} /> {townBuildings.find((building) => building.id === "math-centre")?.status === "completed" ? "MATHS ACADEMY" : "MATHS ACADEMY · CHALLENGE"}</span>
+              {mathsAcademyComplete && (
+                <img
+                  className="town-building-image"
+                  src={mathsAcademyArtwork}
+                  alt=""
+                  aria-hidden="true"
+                />
+              )}
+              <span className="hotspot-caption">
+                <GraduationCap size={13} />{" "}
+                {mathsAcademyComplete ? "MATHS ACADEMY" : "MATHS ACADEMY · CHALLENGE"}
+              </span>
             </Button>
           )}
 
-          {townBuildings.find((building) => building.id === "research-lab")?.status === "completed" && (
-            <Button className={`map-hotspot research-hotspot built ${buildingNotice === "research-lab" ? "arriving" : ""}`} variant="ghost" aria-label="Visit the Research Lab" onClick={() => setPanel("building")}>
-              <span className="hotspot-caption"><FlaskConical size={13} /> RESEARCH LAB</span>
+          {townBuildings.find((building) => building.id === "research-lab")?.status ===
+            "completed" && (
+            <Button
+              className={`map-hotspot research-hotspot built ${buildingNotice === "research-lab" ? "arriving" : ""}`}
+              variant="ghost"
+              aria-label="Visit the Research Lab"
+              onClick={() => setPanel("building")}
+            >
+              <img
+                className="town-building-image"
+                src={researchLabArtwork}
+                alt=""
+                aria-hidden="true"
+              />
+              <span className="hotspot-caption">
+                <FlaskConical size={13} /> RESEARCH LAB
+              </span>
             </Button>
           )}
 
@@ -641,12 +916,31 @@ function GameHome() {
             <Button
               className={`map-hotspot chemical-hotspot ${chemistryLabComplete ? "built" : "plot"} ${buildingNotice === "chemical-lab" ? "arriving" : ""}`}
               variant="ghost"
-              aria-label={chemistryLabComplete ? "Visit the Chemical Laboratory" : "Open the Chemistry challenge"}
-              onClick={() => chemistryLabComplete
-                ? setPanel("building")
-                : chemistryQuizComplete ? setPanel("building") : openMission("chemistry")}
+              aria-label={
+                chemistryLabComplete
+                  ? "Visit the Chemical Laboratory"
+                  : "Open the Chemistry challenge"
+              }
+              onClick={() =>
+                chemistryLabComplete
+                  ? setPanel("building")
+                  : chemistryQuizComplete
+                    ? setPanel("building")
+                    : openMission("chemistry")
+              }
             >
-              <span className="hotspot-caption"><FlaskConical size={13} /> {chemistryLabComplete ? "CHEMICAL LAB" : "CHEMISTRY · CHALLENGE"}</span>
+              {chemistryLabComplete && (
+                <img
+                  className="town-building-image"
+                  src={chemicalLabArtwork}
+                  alt=""
+                  aria-hidden="true"
+                />
+              )}
+              <span className="hotspot-caption">
+                <FlaskConical size={13} />{" "}
+                {chemistryLabComplete ? "CHEMICAL LAB" : "CHEMISTRY · CHALLENGE"}
+              </span>
             </Button>
           )}
 
@@ -654,32 +948,102 @@ function GameHome() {
             <Button
               className={`map-hotspot coding-hotspot ${codingStudioComplete ? "built" : "plot"} ${buildingNotice === "coding-workshop" ? "arriving" : ""}`}
               variant="ghost"
-              aria-label={codingStudioComplete ? "Visit the Coding Studio" : "Open the Coding challenge"}
-              onClick={() => codingStudioComplete
-                ? setPanel("building")
-                : codingQuizComplete ? setPanel("building") : openMission("computer-science")}
+              aria-label={
+                codingStudioComplete ? "Visit the Coding Studio" : "Open the Coding challenge"
+              }
+              onClick={() =>
+                codingStudioComplete
+                  ? setPanel("building")
+                  : codingQuizComplete
+                    ? setPanel("building")
+                    : openMission("computer-science")
+              }
             >
-              <span className="hotspot-caption"><BookOpen size={13} /> {codingStudioComplete ? "CODING STUDIO" : "CODING · C++"}</span>
+              {codingStudioComplete && (
+                <img
+                  className="town-building-image"
+                  src={codingStudioArtwork}
+                  alt=""
+                  aria-hidden="true"
+                />
+              )}
+              <span className="hotspot-caption">
+                <BookOpen size={13} /> {codingStudioComplete ? "CODING STUDIO" : "CODING · C++"}
+              </span>
             </Button>
           )}
 
-          <div className="town-car" aria-hidden="true"><CarFront size={21} /></div>
+          <div className="town-car" aria-hidden="true">
+            <CarFront size={21} />
+          </div>
 
-          {!isPowered && <div className="speech-bubble"><span>Uh-oh! The town’s gone dark...</span><small>Tap the station to help!</small></div>}
-          {isPowered && <div className="speech-bubble powered-bubble"><span>You did it, bright spark!</span><small>Brightbridge is shining again ✨</small></div>}
+          {!isPowered && (
+            <div className="speech-bubble">
+              <span>Uh-oh! The town’s gone dark...</span>
+              <small>Tap the station to help!</small>
+            </div>
+          )}
+          {isPowered && (
+            <div className="speech-bubble powered-bubble">
+              <span>You did it, bright spark!</span>
+              <small>Brightbridge is shining again ✨</small>
+            </div>
+          )}
 
-          <div className="scene-weather"><span>☀</span><span>Sunny day</span><i /></div>
-          <div className="scene-compass"><Map size={14} /><span>BRIGHTBRIDGE</span></div>
-          {progress.repair > 0 && !isPowered && <div className="repair-sign"><span>⚡</span><div><small>STATION REPAIRS</small><b>{progress.repair}%</b></div><div className="repair-meter"><span style={{ width: `${progress.repair}%` }} /></div></div>}
+          <div className="scene-weather">
+            <span>☀</span>
+            <span>Sunny day</span>
+            <i />
+          </div>
+          <div className="scene-compass">
+            <Map size={14} />
+            <span>BRIGHTBRIDGE</span>
+          </div>
+          {progress.repair > 0 && !isPowered && (
+            <div className="repair-sign">
+              <span>⚡</span>
+              <div>
+                <small>STATION REPAIRS</small>
+                <b>{progress.repair}%</b>
+              </div>
+              <div className="repair-meter">
+                <span style={{ width: `${progress.repair}%` }} />
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
       <section className="town-footer">
-        <div className="town-footer-left"><span className="town-heart"><Heart size={15} fill="currentColor" /></span><span><strong>Little town, big ideas.</strong><small>Every bright idea helps the whole town.</small></span></div>
-        <div className="town-mini-stats"><span><Trees size={15} /> {visibleBuildingCount} buildings</span><span><Sparkles size={15} /> {progress.repair}% restored</span></div>
+        <div className="town-footer-left">
+          <span className="town-heart">
+            <Heart size={15} fill="currentColor" />
+          </span>
+          <span>
+            <strong>Little town, big ideas.</strong>
+            <small>Every bright idea helps the whole town.</small>
+          </span>
+        </div>
+        <div className="town-mini-stats">
+          <span>
+            <Trees size={15} /> {visibleBuildingCount} buildings
+          </span>
+          <span>
+            <Sparkles size={15} /> {progress.repair}% restored
+          </span>
+        </div>
       </section>
 
-      <Neighbourhood correct={Object.values(progress.subjectStats).reduce((n, x) => n + x.correct, 0)} />
+      <Neighbourhood
+        buildings={townBuildings
+          .filter(
+            (building) =>
+              building.status === "completed" &&
+              building.id !== "power-station" &&
+              building.id !== "workshop",
+          )
+          .map((building) => building.id)}
+      />
 
       <WeakTopicAnalysis
         progress={progress}
@@ -688,22 +1052,65 @@ function GameHome() {
 
       <nav className="bottom-nav" aria-label="Town navigation">
         {[
-          { label: "Town", icon: Map, action: () => { setNavigation("Town"); setPanel(null); } },
-          { label: "Missions", icon: Trophy, action: () => { setNavigation("Missions"); openMission(); } },
-          { label: "Research", icon: FlaskConical, action: () => { setNavigation("Research"); setPanel("town"); } },
-          { label: "Collection", icon: Store, action: () => { setNavigation("Collection"); setPanel("building"); } },
+          {
+            label: "Town",
+            icon: Map,
+            action: () => {
+              setNavigation("Town");
+              setPanel(null);
+            },
+          },
+          {
+            label: "Missions",
+            icon: Trophy,
+            action: () => {
+              setNavigation("Missions");
+              openMission();
+            },
+          },
+          {
+            label: "Research",
+            icon: FlaskConical,
+            action: () => {
+              setNavigation("Research");
+              setPanel("town");
+            },
+          },
+          {
+            label: "Collection",
+            icon: Store,
+            action: () => {
+              setNavigation("Collection");
+              setPanel("building");
+            },
+          },
         ].map((item) => (
-          <Button key={item.label} variant="ghost" className={`nav-item ${navigation === item.label ? "active" : ""}`} aria-label={item.label} onClick={item.action}>
-            <item.icon size={19} /><span>{item.label}</span>{item.label === "Missions" && !isPowered && <i className="nav-alert" />}
+          <Button
+            key={item.label}
+            variant="ghost"
+            className={`nav-item ${navigation === item.label ? "active" : ""}`}
+            aria-label={item.label}
+            onClick={item.action}
+          >
+            <item.icon size={19} />
+            <span>{item.label}</span>
+            {item.label === "Missions" && !isPowered && <i className="nav-alert" />}
           </Button>
         ))}
       </nav>
 
-      <Dialog open={panel === "mission"} onOpenChange={(open) => { if (!open) setPanel(null); }}>
+      <Dialog
+        open={panel === "mission"}
+        onOpenChange={(open) => {
+          if (!open) setPanel(null);
+        }}
+      >
         <DialogContent className="game-dialog mission-dialog">
           {missionLocked ? (
             <div className="completion-screen">
-              <span className="completion-medallion"><FlaskConical size={34} /></span>
+              <span className="completion-medallion">
+                <FlaskConical size={34} />
+              </span>
               <span className="eyebrow">{currentSubjectTitle.toUpperCase()} · LOCKED</span>
               <DialogHeader>
                 <DialogTitle>{selectedSubjectBuilding} mission is locked</DialogTitle>
@@ -714,32 +1121,59 @@ function GameHome() {
                   ? "Complete the Maths challenge, then choose to construct the Research Lab."
                   : "Complete the Chemistry challenge, then choose to construct the Chemical Laboratory."}
               </p>
-              <Button className="dialog-primary" onClick={() => setPanel("building")}>VIEW TOWN BUILDINGS <ChevronRight size={16} /></Button>
-              <Button variant="ghost" onClick={() => setPanel(null)}>BACK TO TOWN</Button>
+              <Button className="dialog-primary" onClick={() => setPanel("building")}>
+                VIEW TOWN BUILDINGS <ChevronRight size={16} />
+              </Button>
+              <Button variant="ghost" onClick={() => setPanel(null)}>
+                BACK TO TOWN
+              </Button>
             </div>
           ) : missionComplete ? (
             <div className="completion-screen">
               {selectedSubject === "physics" ? (
                 <>
-                  <span className="completion-medallion"><Lightbulb size={34} /></span>
+                  <span className="completion-medallion">
+                    <Lightbulb size={34} />
+                  </span>
                   <span className="eyebrow">POWER STATION RESTORED · LEVEL 1 COMPLETE</span>
                   <DialogHeader>
                     <DialogTitle>Brightbridge is back!</DialogTitle>
-                    <DialogDescription>The electricity challenge repaired the Power Station and opened a new plot for the Mathematics Academy.</DialogDescription>
+                    <DialogDescription>
+                      The electricity challenge repaired the Power Station and opened a new plot for
+                      the Mathematics Academy.
+                    </DialogDescription>
                   </DialogHeader>
                   <div className="completion-rewards">
-                    <span><Coins size={17} /> +60 coins</span>
-                    <span><Trophy size={17} /> +40 XP · +3 building materials</span>
+                    <span>
+                      <Coins size={17} /> +60 coins
+                    </span>
+                    <span>
+                      <Trophy size={17} /> +40 XP · +3 building materials
+                    </span>
                   </div>
-                  <Button className="dialog-primary" onClick={() => openMission("mathematics")}>START MATHS CHALLENGE <ChevronRight size={16} /></Button>
-                  <Button variant="ghost" onClick={() => setPanel(null)}>BACK TO TOWN</Button>
+                  <Button className="dialog-primary" onClick={() => openMission("mathematics")}>
+                    START MATHS CHALLENGE <ChevronRight size={16} />
+                  </Button>
+                  <Button variant="ghost" onClick={() => setPanel(null)}>
+                    BACK TO TOWN
+                  </Button>
                 </>
               ) : (
                 <>
                   <span className="completion-medallion">
-                    {selectedSubject === "mathematics" ? <GraduationCap size={34} /> : selectedSubject === "chemistry" ? <FlaskConical size={34} /> : <BookOpen size={34} />}
+                    {selectedSubject === "mathematics" ? (
+                      <GraduationCap size={34} />
+                    ) : selectedSubject === "chemistry" ? (
+                      <FlaskConical size={34} />
+                    ) : (
+                      <BookOpen size={34} />
+                    )}
                   </span>
-                  <span className="eyebrow">{isQuizSubjectComplete(selectedSubject) ? `${currentSubjectTitle.toUpperCase()} CHALLENGE COMPLETE` : `${currentSubjectTitle.toUpperCase()} REVIEW`}</span>
+                  <span className="eyebrow">
+                    {isQuizSubjectComplete(selectedSubject)
+                      ? `${currentSubjectTitle.toUpperCase()} CHALLENGE COMPLETE`
+                      : `${currentSubjectTitle.toUpperCase()} REVIEW`}
+                  </span>
                   <DialogHeader>
                     <DialogTitle>
                       {isQuizSubjectComplete(selectedSubject)
@@ -762,8 +1196,12 @@ function GameHome() {
                   </DialogHeader>
                   {isQuizSubjectComplete(selectedSubject) && (
                     <div className="completion-rewards">
-                      <span><Coins size={17} /> +35 coins challenge bonus</span>
-                      <span><Trophy size={17} /> +40 XP · +2 building materials</span>
+                      <span>
+                        <Coins size={17} /> +35 coins challenge bonus
+                      </span>
+                      <span>
+                        <Trophy size={17} /> +40 XP · +2 building materials
+                      </span>
                     </div>
                   )}
                   {isQuizSubjectComplete(selectedSubject) ? (
@@ -772,7 +1210,8 @@ function GameHome() {
                         ? `CONSTRUCT ${completionBuilding?.name.toUpperCase() ?? "NEXT BUILDING"}`
                         : completionBuildingStatus === "completed"
                           ? "VIEW TOWN BUILDINGS"
-                          : "VIEW BUILDING REQUIREMENTS"} <ChevronRight size={16} />
+                          : "VIEW BUILDING REQUIREMENTS"}{" "}
+                      <ChevronRight size={16} />
                     </Button>
                   ) : question ? (
                     <Button className="dialog-primary" onClick={continueSubjectPractice}>
@@ -786,9 +1225,13 @@ function GameHome() {
                     )
                   )}
                   {question && isQuizSubjectComplete(selectedSubject) && (
-                    <Button variant="outline" onClick={continueSubjectPractice}>CONTINUE PRACTICE</Button>
+                    <Button variant="outline" onClick={continueSubjectPractice}>
+                      CONTINUE PRACTICE
+                    </Button>
                   )}
-                  <Button variant="ghost" onClick={() => setPanel(null)}>BACK TO TOWN</Button>
+                  <Button variant="ghost" onClick={() => setPanel(null)}>
+                    BACK TO TOWN
+                  </Button>
                 </>
               )}
             </div>
@@ -796,13 +1239,15 @@ function GameHome() {
             <>
               <div className="dialog-kicker">
                 <span>
-                  {selectedSubject === "mathematics"
-                    ? <GraduationCap size={14} />
-                    : selectedSubject === "chemistry"
-                      ? <FlaskConical size={14} />
-                      : selectedSubject === "computer-science"
-                        ? <BookOpen size={14} />
-                        : <Zap size={14} fill="currentColor" />}
+                  {selectedSubject === "mathematics" ? (
+                    <GraduationCap size={14} />
+                  ) : selectedSubject === "chemistry" ? (
+                    <FlaskConical size={14} />
+                  ) : selectedSubject === "computer-science" ? (
+                    <BookOpen size={14} />
+                  ) : (
+                    <Zap size={14} fill="currentColor" />
+                  )}
                 </span>
                 {selectedSubject === "physics"
                   ? "PHYSICS · POWER STATION"
@@ -811,157 +1256,327 @@ function GameHome() {
               <DialogHeader className="question-heading">
                 {selectedSubject !== "physics" ? (
                   <>
-                    <div className="question-progress"><span>{currentSubjectTitle.toUpperCase()} REWARDS EARNED</span><b>{currentSubjectQuestionCount}/3</b></div>
-                    <div className="question-track"><span style={{ width: `${Math.min(100, currentSubjectQuestionCount / 3 * 100)}%` }} /></div>
-                    <DialogTitle>{selectedSubject === "mathematics" ? "Build Brightbridge with maths" : selectedSubject === "chemistry" ? "Explore the elements and reactions" : "Learn C++ by tracing code"}</DialogTitle>
+                    <div className="question-progress">
+                      <span>{currentSubjectTitle.toUpperCase()} REWARDS EARNED</span>
+                      <b>{currentSubjectQuestionCount}/{selectedSubjectQuestionTarget}</b>
+                    </div>
+                    <div className="question-track">
+                      <span
+                        style={{
+                          width: `${Math.min(100, (currentSubjectQuestionCount / selectedSubjectQuestionTarget) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <DialogTitle>
+                      {selectedSubject === "mathematics"
+                        ? "Build Brightbridge with maths"
+                        : selectedSubject === "chemistry"
+                          ? "Explore the elements and reactions"
+                          : "Learn C++ by tracing code"}
+                    </DialogTitle>
                     <DialogDescription>
                       {selectedSubject === "mathematics"
                         ? "Answer three different questions correctly to earn a challenge bonus and qualify the Research Lab."
                         : selectedSubject === "chemistry"
-                          ? "Answer three different Chemistry questions to earn a challenge bonus and qualify the Chemical Laboratory."
-                          : "Answer three different C++ questions to earn a challenge bonus and qualify the Coding Studio."}
+                          ? "Answer ten different Chemistry questions to earn a challenge bonus and qualify the Chemical Laboratory."
+                          : "Answer ten different C++ questions to earn a challenge bonus and qualify the Coding Studio."}
                     </DialogDescription>
                   </>
                 ) : (
                   <>
-                    <div className="question-progress"><span>REPAIR PROGRESS</span><b>{progress.repair}%</b></div>
-                    <div className="question-track"><span style={{ width: `${progress.repair}%` }} /></div>
-                    <DialogTitle>{isPowered ? "A quick victory lap!" : "Get the current flowing"}</DialogTitle>
-                    <DialogDescription>{isPowered ? "Your power station is back online." : "Solve a little circuit puzzle to repair the station."}</DialogDescription>
+                    <div className="question-progress">
+                      <span>REPAIR PROGRESS</span>
+                      <b>{progress.repair}%</b>
+                    </div>
+                    <div className="question-track">
+                      <span style={{ width: `${progress.repair}%` }} />
+                    </div>
+                    <DialogTitle>
+                      {isPowered ? "A quick victory lap!" : "Get the current flowing"}
+                    </DialogTitle>
+                    <DialogDescription>
+                      {isPowered
+                        ? "Your power station is back online."
+                        : "Solve a little circuit puzzle to repair the station."}
+                    </DialogDescription>
                   </>
                 )}
               </DialogHeader>
               {selectedSubject !== "physics" || !isPowered ? (
                 <>
+                  {adaptiveQuestionLoading && (
+                    <p className="adaptive-status" role="status">
+                      Personalising your next question…
+                    </p>
+                  )}
                   {question ? (
                     <div className="question-card">
                       <div className="question-label">
-                        {selectedSubject === "mathematics"
-                          ? <GraduationCap size={13} />
-                          : selectedSubject === "chemistry"
-                            ? <FlaskConical size={13} />
-                            : selectedSubject === "computer-science"
-                              ? <BookOpen size={13} />
-                              : <Zap size={13} />}
+                        {selectedSubject === "mathematics" ? (
+                          <GraduationCap size={13} />
+                        ) : selectedSubject === "chemistry" ? (
+                          <FlaskConical size={13} />
+                        ) : selectedSubject === "computer-science" ? (
+                          <BookOpen size={13} />
+                        ) : (
+                          <Zap size={13} />
+                        )}
                         {question.concept.toUpperCase()}
                         <span>
-                          {selectedSubject !== "physics" ? ["EASY", "MEDIUM", "HARD"][question.level - 1] : `LEVEL ${question.level}`}
+                          {selectedSubject !== "physics"
+                            ? ["EASY", "MEDIUM", "HARD"][question.level - 1]
+                            : `LEVEL ${question.level}`}
                           {` · YOUR LEVEL ${progress.subjectStats[selectedSubject].concepts[question.conceptId]?.difficulty ?? 1}`}
-                          {questionMode === "remedial" ? " · REMEDIAL" : questionMode === "retry" ? " · RETRY" : ""}
+                          {questionMode === "remedial"
+                            ? " · REMEDIAL"
+                            : questionMode === "retry"
+                              ? " · RETRY"
+                              : ""}
                         </span>
                       </div>
-                      <p className={selectedSubject === "computer-science" ? "code-prompt" : undefined}>{question.prompt}</p>
+                      <p
+                        className={
+                          selectedSubject === "computer-science" ? "code-prompt" : undefined
+                        }
+                      >
+                        {question.prompt}
+                      </p>
                       <div className="answer-list">
                         {orderOptions(question.id, question.options).map((option, index) => {
                           const isCorrectChoice = selectedAnswer && option === question.answer;
-                          const isWrongChoice = selectedAnswer === option && option !== question.answer;
+                          const isWrongChoice =
+                            selectedAnswer === option && option !== question.answer;
                           return (
                             <Button
                               key={option}
                               variant="ghost"
                               className={`answer-option ${isCorrectChoice ? "correct" : ""} ${isWrongChoice ? "incorrect" : ""}`}
-                              disabled={Boolean(selectedAnswer)}
+                              disabled={Boolean(selectedAnswer) || adaptiveQuestionLoading}
                               onClick={() => chooseAnswer(option)}
                             >
-                              <span className="answer-letter">{String.fromCharCode(65 + index)}</span><span>{option}</span>{isCorrectChoice && <Check size={16} />}{isWrongChoice && <X size={16} />}
+                              <span className="answer-letter">
+                                {String.fromCharCode(65 + index)}
+                              </span>
+                              <span>{option}</span>
+                              {isCorrectChoice && <Check size={16} />}
+                              {isWrongChoice && <X size={16} />}
                             </Button>
                           );
                         })}
                       </div>
                     </div>
                   ) : (
-                    <p className="answer-feedback" role="status">This subject's unseen question set is exhausted. Your progress is saved. Review a missed question or return to town.</p>
+                    <p className="answer-feedback" role="status">
+                      This subject's unseen question set is exhausted. Your progress is saved.
+                      Review a missed question or return to town.
+                    </p>
                   )}
-                  {showHint && question && <div className="hint-box"><Lightbulb size={16} /><span>{question.hint}</span></div>}
-                  {message && <p className={`answer-feedback ${selectedAnswer === question?.answer ? "positive" : ""}`} role="status">{message}</p>}
+                  {showHint && question && (
+                    <div className="hint-box">
+                      <Lightbulb size={16} />
+                      <span>{question.hint}</span>
+                    </div>
+                  )}
+                  {message && (
+                    <p
+                      className={`answer-feedback ${selectedAnswer === question?.answer ? "positive" : ""}`}
+                      role="status"
+                    >
+                      {message}
+                    </p>
+                  )}
                   <div className="mission-dialog-actions">
-                    <Button variant="ghost" className="hint-button" onClick={toggleQuestionHint}><Lightbulb size={16} /> {showHint ? "Hide hint" : "Need a hint?"}</Button>
+                    <Button variant="ghost" className="hint-button" onClick={toggleQuestionHint}>
+                      <Lightbulb size={16} /> {showHint ? "Hide hint" : "Need a hint?"}
+                    </Button>
                     {selectedAnswer && selectedAnswer !== question?.answer && (
                       <>
-                        <Button variant="ghost" onClick={() => { setSelectedAnswer(null); setQuestionMode("retry"); setMessage("Retrying this question will not add new mastery evidence."); }}>TRY AGAIN</Button>
-                        <Button className="dialog-primary" onClick={continueMission}>{selectedSubject === "physics" ? "SKIP CIRCUIT" : "NEXT QUESTION"} <ChevronRight size={16} /></Button>
+                        <Button
+                          variant="ghost"
+                          onClick={() => {
+                            setSelectedAnswer(null);
+                            setQuestionMode("retry");
+                            setMessage("Retrying this question will not add new mastery evidence.");
+                          }}
+                        >
+                          TRY AGAIN
+                        </Button>
+                        <Button className="dialog-primary" onClick={continueMission}>
+                          {selectedSubject === "physics" ? "SKIP CIRCUIT" : "NEXT QUESTION"}{" "}
+                          <ChevronRight size={16} />
+                        </Button>
                       </>
                     )}
                     {selectedAnswer && selectedAnswer === question?.answer && (
-                      <Button className="dialog-primary" onClick={continueMission}>{selectedSubject !== "physics" ? "CONTINUE" : progress.repair >= 100 ? "FINISH REPAIR" : "NEXT CIRCUIT"} <ChevronRight size={16} /></Button>
+                      <Button className="dialog-primary" onClick={continueMission}>
+                        {selectedSubject !== "physics"
+                          ? "CONTINUE"
+                          : progress.repair >= 100
+                            ? "FINISH REPAIR"
+                            : "NEXT CIRCUIT"}{" "}
+                        <ChevronRight size={16} />
+                      </Button>
                     )}
                   </div>
                   {!question && selectedSubject === "physics" && (
                     <div className="mission-dialog-actions">
                       {getQuestionForRetry(progress, selectedSubject) && (
-                        <Button className="dialog-primary" onClick={reviewMissedQuestion}>REVIEW A MISSED QUESTION <ChevronRight size={16} /></Button>
+                        <Button className="dialog-primary" onClick={reviewMissedQuestion}>
+                          REVIEW A MISSED QUESTION <ChevronRight size={16} />
+                        </Button>
                       )}
                     </div>
                   )}
-                  <div className="reward-note"><Sparkles size={14} /> Correct answer: <b>25 coins + 20 XP + {selectedSubject === "physics" ? "a wire" : "1 building material"}</b></div>
+                  <div className="reward-note">
+                    <Sparkles size={14} /> Correct answer:{" "}
+                    <b>
+                      25 coins + 20 XP +{" "}
+                      {selectedSubject === "physics" ? "a wire" : "1 building material"}
+                    </b>
+                  </div>
                 </>
               ) : (
-                <Button className="dialog-primary victory-button" onClick={finishPowerStationMission}>REPAIR STATION & CLAIM REWARDS <Sparkles size={16} /></Button>
+                <Button
+                  className="dialog-primary victory-button"
+                  onClick={finishPowerStationMission}
+                >
+                  REPAIR STATION & CLAIM REWARDS <Sparkles size={16} />
+                </Button>
               )}
             </>
           )}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={panel === "building"} onOpenChange={(open) => { if (!open) { setPanel(null); setMessage(""); } }}>
+      <Dialog
+        open={panel === "building"}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPanel(null);
+            setMessage("");
+          }
+        }}
+      >
         <DialogContent className="game-dialog building-dialog">
-          <div className="building-art"><span>{progress.builtWorkshop ? <Factory size={32} /> : <Hammer size={32} />}</span><i><Trees size={16} /></i></div>
+          <div className="building-art">
+            <span>{progress.builtWorkshop ? <Factory size={32} /> : <Hammer size={32} />}</span>
+            <i>
+              <Trees size={16} />
+            </i>
+          </div>
           <DialogHeader>
-            <span className="eyebrow">{progress.builtWorkshop ? "YOUR TOWN · BUILDINGS" : "TOWN EXPANSION"}</span>
-            <DialogTitle>{progress.builtWorkshop ? "Brightbridge grows" : "Choose a new build"}</DialogTitle>
-            <DialogDescription>Every building has a cost, a purpose, and a learning path. Choose carefully as the town expands.</DialogDescription>
+            <span className="eyebrow">
+              {progress.builtWorkshop ? "YOUR TOWN · BUILDINGS" : "TOWN EXPANSION"}
+            </span>
+            <DialogTitle>
+              {progress.builtWorkshop ? "Brightbridge grows" : "Choose a new build"}
+            </DialogTitle>
+            <DialogDescription>
+              Every building has a cost, a purpose, and a learning path. Choose carefully as the
+              town expands.
+            </DialogDescription>
           </DialogHeader>
 
           <div className="field-guide-list">
-            {townBuildings.filter((b) => b.id !== "workshop" && b.id !== "math-centre").map((building) => {
-              const canAfford = progress.coins >= building.cost && progress.materials >= building.materials;
-              const buttonLabel = building.status === "completed"
-                ? "READY"
-                : building.status === "locked"
-                  ? "LOCKED"
-                  : building.id === "power-station"
-                    ? "REPAIR"
-                  : canAfford
-                    ? "CONSTRUCT"
-                    : "NEED RESOURCES";
+            {townBuildings
+              .filter((b) => b.id !== "workshop" && b.id !== "math-centre")
+              .map((building) => {
+                const canAfford =
+                  progress.coins >= building.cost && progress.materials >= building.materials;
+                const buttonLabel =
+                  building.status === "completed"
+                    ? "READY"
+                    : building.status === "locked"
+                      ? "LOCKED"
+                      : building.id === "power-station"
+                        ? "REPAIR"
+                        : canAfford
+                          ? "CONSTRUCT"
+                          : "NEED RESOURCES";
 
-              return (
-                <div key={building.id} className={`guide-item building-item ${building.status}`}>
-                  <span className="guide-icon" aria-hidden="true">
-                    {building.id === "power-station" ? <Zap size={17} /> : building.id === "research-lab" ? <FlaskConical size={17} /> : building.id === "math-centre" ? <GraduationCap size={17} /> : building.id === "coding-workshop" ? <BookOpen size={17} /> : <Factory size={17} />}
-                  </span>
-                  <span>
-                    <b>{building.name}</b>
-                    <small>
-                      {building.subject} · {building.cost} coins · {building.materials} materials
-                      {building.status === "locked" && ` · Unlock: ${getBuildingUnlockText(building.id)}`}
-                    </small>
-                  </span>
-                  <Button
-                    size="sm"
-                    variant={building.status === "completed" ? "secondary" : "default"}
-                    disabled={building.status === "completed" || building.status === "locked"}
-                    onClick={() => building.id === "power-station" ? openMission("physics") : purchaseTownBuilding(building.id)}
-                  >
-                    {buttonLabel}
-                  </Button>
-                </div>
-              );
-            })}
+                return (
+                  <div key={building.id} className={`guide-item building-item ${building.status}`}>
+                    <span className="guide-icon" aria-hidden="true">
+                      {building.id === "power-station" ? (
+                        <Zap size={17} />
+                      ) : building.id === "research-lab" ? (
+                        <FlaskConical size={17} />
+                      ) : building.id === "math-centre" ? (
+                        <GraduationCap size={17} />
+                      ) : building.id === "coding-workshop" ? (
+                        <BookOpen size={17} />
+                      ) : (
+                        <Factory size={17} />
+                      )}
+                    </span>
+                    <span>
+                      <b>{building.name}</b>
+                      <small>
+                        {building.subject} · {building.cost} coins · {building.materials} materials
+                        {building.status === "locked" &&
+                          ` · Unlock: ${getBuildingUnlockText(building.id)}`}
+                      </small>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant={building.status === "completed" ? "secondary" : "default"}
+                      disabled={building.status === "completed" || building.status === "locked"}
+                      onClick={() =>
+                        building.id === "power-station"
+                          ? openMission("physics")
+                          : purchaseTownBuilding(building.id)
+                      }
+                    >
+                      {buttonLabel}
+                    </Button>
+                  </div>
+                );
+              })}
           </div>
 
-          <div className="cost-row"><span><Hammer size={17} /> Workshop</span><b><Coins size={16} /> {progress.builtWorkshop ? "BUILT" : `${WORKSHOP_COST} coins`}</b></div>
-          {!progress.builtWorkshop && <p className={`building-note ${message ? "show" : ""}`} role="status">{message || `Your wallet: ${progress.coins} coins`}</p>}
-          <Button className="dialog-primary" disabled={progress.builtWorkshop} onClick={progress.builtWorkshop ? () => setPanel(null) : buyWorkshop}>
-            {progress.builtWorkshop ? "BACK TO TOWN" : progress.coins >= WORKSHOP_COST ? "BUILD WORKSHOP" : "NEED MORE COINS"} <ChevronRight size={16} />
+          <div className="cost-row">
+            <span>
+              <Hammer size={17} /> Workshop
+            </span>
+            <b>
+              <Coins size={16} /> {progress.builtWorkshop ? "BUILT" : `${WORKSHOP_COST} coins`}
+            </b>
+          </div>
+          {!progress.builtWorkshop && (
+            <p className={`building-note ${message ? "show" : ""}`} role="status">
+              {message || `Your wallet: ${progress.coins} coins`}
+            </p>
+          )}
+          <Button
+            className="dialog-primary"
+            disabled={progress.builtWorkshop}
+            onClick={progress.builtWorkshop ? () => setPanel(null) : buyWorkshop}
+          >
+            {progress.builtWorkshop
+              ? "BACK TO TOWN"
+              : progress.coins >= WORKSHOP_COST
+                ? "BUILD WORKSHOP"
+                : "NEED MORE COINS"}{" "}
+            <ChevronRight size={16} />
           </Button>
-          {!progress.builtWorkshop && !message && <p className="build-subtext">Help at the power station to earn coins, then choose the next town upgrade.</p>}
+          {!progress.builtWorkshop && !message && (
+            <p className="build-subtext">
+              Help at the power station to earn coins, then choose the next town upgrade.
+            </p>
+          )}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={buildingNotice !== null} onOpenChange={(open) => { if (!open) setBuildingNotice(null); }}>
+      <Dialog
+        open={buildingNotice !== null}
+        onOpenChange={(open) => {
+          if (!open) setBuildingNotice(null);
+        }}
+      >
         <DialogContent className="game-dialog completion-dialog">
-          <span className="completion-medallion"><Hammer size={32} /></span>
+          <span className="completion-medallion">
+            <Hammer size={32} />
+          </span>
           <span className="eyebrow">CONSTRUCTION COMPLETE</span>
           <DialogHeader>
             <DialogTitle>{constructionBuilding?.name} is ready!</DialogTitle>
@@ -979,61 +1594,162 @@ function GameHome() {
             <Button
               className="dialog-primary"
               onClick={() => {
-                const nextSubject = buildingNotice === "research-lab" ? "chemistry" : "computer-science";
+                const nextSubject =
+                  buildingNotice === "research-lab" ? "chemistry" : "computer-science";
                 setBuildingNotice(null);
                 openMission(nextSubject);
               }}
             >
-              {buildingNotice === "research-lab" ? "START CHEMISTRY CHALLENGE" : "START CODING CHALLENGE"} <ChevronRight size={16} />
+              {buildingNotice === "research-lab"
+                ? "START CHEMISTRY CHALLENGE"
+                : "START CODING CHALLENGE"}{" "}
+              <ChevronRight size={16} />
             </Button>
           ) : (
-            <Button className="dialog-primary" onClick={() => setBuildingNotice(null)}>BACK TO TOWN <ChevronRight size={16} /></Button>
+            <Button className="dialog-primary" onClick={() => setBuildingNotice(null)}>
+              BACK TO TOWN <ChevronRight size={16} />
+            </Button>
           )}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={panel === "town"} onOpenChange={(open) => { if (!open) setPanel(null); }}>
+      <Dialog
+        open={panel === "town"}
+        onOpenChange={(open) => {
+          if (!open) setPanel(null);
+        }}
+      >
         <DialogContent className="game-dialog town-dialog">
-          <div className="dialog-kicker"><span><BookOpen size={14} /></span> YOUR FIELD GUIDE</div>
-          <DialogHeader><DialogTitle>{navigation === "Research" ? "Curiosity corner" : "Welcome to Brightbridge"}</DialogTitle><DialogDescription>Good thinking makes great towns. Keep exploring, one bright idea at a time.</DialogDescription></DialogHeader>
+          <div className="dialog-kicker">
+            <span>
+              <BookOpen size={14} />
+            </span>{" "}
+            YOUR FIELD GUIDE
+          </div>
+          <DialogHeader>
+            <DialogTitle>
+              {navigation === "Research" ? "Curiosity corner" : "Welcome to Brightbridge"}
+            </DialogTitle>
+            <DialogDescription>
+              Good thinking makes great towns. Keep exploring, one bright idea at a time.
+            </DialogDescription>
+          </DialogHeader>
           <div className="field-guide-list">
-            <div><span className="guide-icon physics"><Zap size={17} /></span><span><b>Physics</b><small>Powering the town</small></span><span className="guide-state">IN PROGRESS</span></div>
-            <div className="guide-item">
-              <span className="guide-icon maths"><GraduationCap size={17} /></span>
-              <span><b>Mathematics Academy</b><small>{powerStationComplete ? `${progress.subjectStats.mathematics.mastery}% mastery · ${mathsQuestionsCompleted}/3 challenge answers` : "Unlock by restoring the Power Station"}</small></span>
-              <Button size="sm" disabled={!powerStationComplete} onClick={() => openMission("mathematics")}>{powerStationComplete ? "PLAY" : "LOCKED"}</Button>
+            <div>
+              <span className="guide-icon physics">
+                <Zap size={17} />
+              </span>
+              <span>
+                <b>Physics</b>
+                <small>Powering the town</small>
+              </span>
+              <span className="guide-state">IN PROGRESS</span>
             </div>
             <div className="guide-item">
-              <span className="guide-icon chemistry"><FlaskConical size={17} /></span>
-              <span><b>Chemical Laboratory · Chemistry</b><small>{researchLabComplete ? `${progress.subjectStats.chemistry.mastery}% mastery · ${chemistryQuestionsCompleted}/3 challenge answers` : "Unlock: construct the Research Lab"}</small></span>
-              <Button size="sm" disabled={!researchLabComplete} onClick={() => chemistryQuizComplete ? setPanel("building") : openMission("chemistry")}>{researchLabComplete ? chemistryQuizComplete ? "BUILD" : "PLAY" : "LOCKED"}</Button>
+              <span className="guide-icon maths">
+                <GraduationCap size={17} />
+              </span>
+              <span>
+                <b>Mathematics Academy</b>
+                <small>
+                  {powerStationComplete
+                    ? `${progress.subjectStats.mathematics.mastery}% mastery · ${mathsQuestionsCompleted}/3 challenge answers`
+                    : "Unlock by restoring the Power Station"}
+                </small>
+              </span>
+              <Button
+                size="sm"
+                disabled={!powerStationComplete}
+                onClick={() => openMission("mathematics")}
+              >
+                {powerStationComplete ? "PLAY" : "LOCKED"}
+              </Button>
             </div>
             <div className="guide-item">
-              <span className="guide-icon coding"><BookOpen size={17} /></span>
-              <span><b>Coding Studio · C++</b><small>{chemistryLabComplete ? `${progress.subjectStats["computer-science"].mastery}% mastery · ${codingQuestionsCompleted}/3 challenge answers` : "Unlock: construct the Chemical Laboratory"}</small></span>
-              <Button size="sm" disabled={!chemistryLabComplete} onClick={() => codingQuizComplete ? setPanel("building") : openMission("computer-science")}>{chemistryLabComplete ? codingQuizComplete ? "BUILD" : "PLAY" : "LOCKED"}</Button>
+              <span className="guide-icon chemistry">
+                <FlaskConical size={17} />
+              </span>
+              <span>
+                <b>Chemical Laboratory · Chemistry</b>
+                <small>
+                  {researchLabComplete
+                    ? `${progress.subjectStats.chemistry.mastery}% mastery · ${chemistryQuestionsCompleted}/10 challenge answers`
+                    : "Unlock: construct the Research Lab"}
+                </small>
+              </span>
+              <Button
+                size="sm"
+                disabled={!researchLabComplete}
+                onClick={() =>
+                  chemistryQuizComplete ? setPanel("building") : openMission("chemistry")
+                }
+              >
+                {researchLabComplete ? (chemistryQuizComplete ? "BUILD" : "PLAY") : "LOCKED"}
+              </Button>
+            </div>
+            <div className="guide-item">
+              <span className="guide-icon coding">
+                <BookOpen size={17} />
+              </span>
+              <span>
+                <b>Coding Studio · C++</b>
+                <small>
+                  {chemistryLabComplete
+                    ? `${progress.subjectStats["computer-science"].mastery}% mastery · ${codingQuestionsCompleted}/10 challenge answers`
+                    : "Unlock: construct the Chemical Laboratory"}
+                </small>
+              </span>
+              <Button
+                size="sm"
+                disabled={!chemistryLabComplete}
+                onClick={() =>
+                  codingQuizComplete ? setPanel("building") : openMission("computer-science")
+                }
+              >
+                {chemistryLabComplete ? (codingQuizComplete ? "BUILD" : "PLAY") : "LOCKED"}
+              </Button>
             </div>
           </div>
           <p className="build-subtext">
-            {townBuildings.find((building) => building.id === "research-lab")?.status === "available"
+            {townBuildings.find((building) => building.id === "research-lab")?.status ===
+            "available"
               ? "Research Lab unlocked! Choose Collection to construct it using coins and materials."
               : `Research Lab: complete the Maths challenge, reach 60% mastery and 80 XP, then gather 80 coins and 3 materials. Current materials: ${progress.materials}.`}
           </p>
-          <Button className="dialog-primary" onClick={() => setPanel(null)}>BACK TO TOWN <ChevronRight size={16} /></Button>
+          <Button className="dialog-primary" onClick={() => setPanel(null)}>
+            BACK TO TOWN <ChevronRight size={16} />
+          </Button>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={panel === "buddy"} onOpenChange={(open) => { if (!open) setPanel(null); }}>
+      <Dialog
+        open={panel === "buddy"}
+        onOpenChange={(open) => {
+          if (!open) setPanel(null);
+        }}
+      >
         <DialogContent className="game-dialog buddy-dialog">
-          <div className="dialog-kicker"><span><Bot size={15} /></span> STEM BUDDY · GEMINI</div>
+          <div className="dialog-kicker">
+            <span>
+              <Bot size={15} />
+            </span>{" "}
+            STEM BUDDY · GEMINI
+          </div>
           <DialogHeader>
             <DialogTitle>Ask a curious question</DialogTitle>
-            <DialogDescription>Get friendly explanations and worked examples for Physics, Maths, Chemistry, Computer Science, and C++.</DialogDescription>
+            <DialogDescription>
+              Get friendly explanations and worked examples for Physics, Maths, Chemistry, Computer
+              Science, and C++.
+            </DialogDescription>
           </DialogHeader>
           <div className="buddy-messages" aria-live="polite">
             {buddyMessages.map((item, index) => (
               <div key={`${item.role}-${index}`} className={`buddy-message ${item.role}`}>
-                {item.role === "buddy" && <span className="buddy-avatar"><Bot size={15} /></span>}
+                {item.role === "buddy" && (
+                  <span className="buddy-avatar">
+                    <Bot size={15} />
+                  </span>
+                )}
                 <div className="buddy-bubble">
                   {item.topic && <strong>{item.topic}</strong>}
                   <p>{item.text}</p>
@@ -1042,8 +1758,12 @@ function GameHome() {
             ))}
             {buddyLoading && (
               <div className="buddy-message buddy-loading" role="status">
-                <span className="buddy-avatar"><Bot size={15} /></span>
-                <div className="buddy-bubble"><Loader2 size={15} className="buddy-spinner" /> Connecting to Stem Buddy...</div>
+                <span className="buddy-avatar">
+                  <Bot size={15} />
+                </span>
+                <div className="buddy-bubble">
+                  <Loader2 size={15} className="buddy-spinner" /> Connecting to Stem Buddy...
+                </div>
               </div>
             )}
             <div ref={buddyEndRef} />
@@ -1051,7 +1771,17 @@ function GameHome() {
           {buddyMessages.length === 1 && (
             <div className="buddy-prompts" aria-label="Suggested questions">
               {["Explain Ohm's law", "Teach me fractions", "Show a C++ for loop"].map((prompt) => (
-                <Button key={prompt} size="sm" variant="outline" disabled={buddyLoading} onClick={() => { void askBuddy(prompt); }}>{prompt}</Button>
+                <Button
+                  key={prompt}
+                  size="sm"
+                  variant="outline"
+                  disabled={buddyLoading}
+                  onClick={() => {
+                    void askBuddy(prompt);
+                  }}
+                >
+                  {prompt}
+                </Button>
               ))}
             </div>
           )}
@@ -1064,11 +1794,22 @@ function GameHome() {
               placeholder="Ask about a STEM concept..."
               maxLength={300}
             />
-            <Button type="submit" disabled={buddyLoading || !buddyPrompt.trim()} aria-label="Send question">
-              {buddyLoading ? <Loader2 size={17} className="buddy-spinner" /> : <ChevronRight size={17} />}
+            <Button
+              type="submit"
+              disabled={buddyLoading || !buddyPrompt.trim()}
+              aria-label="Send question"
+            >
+              {buddyLoading ? (
+                <Loader2 size={17} className="buddy-spinner" />
+              ) : (
+                <ChevronRight size={17} />
+              )}
             </Button>
           </form>
-          <p className="buddy-demo-note">Stem Buddy responses are generated by Gemini. If the AI service is unavailable, no demo answer is substituted.</p>
+          <p className="buddy-demo-note">
+            Stem Buddy responses are generated by Gemini. If the AI service is unavailable, no demo
+            answer is substituted.
+          </p>
         </DialogContent>
       </Dialog>
     </main>

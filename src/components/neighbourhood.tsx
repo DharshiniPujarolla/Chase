@@ -1,37 +1,51 @@
-import { Home, School, Store, TreePine, Warehouse } from "lucide-react";
+import mathsAcademyArtwork from "@/assets/mathematics-academy.png";
+import researchLabArtwork from "@/assets/research-lab.png";
+import chemicalLabArtwork from "@/assets/chemical-lab.png";
+import codingStudioArtwork from "@/assets/coding-studio.png";
+import type { BuildingId } from "@/lib/chase-game";
 
-const PLOTS = [
-  { name: "Cottage", icon: Home },
-  { name: "Park", icon: TreePine },
-  { name: "Shop", icon: Store },
-  { name: "Barn", icon: Warehouse },
-  { name: "School", icon: School },
+const BUILDING_ORDER: BuildingId[] = [
+  "research-lab",
+  "chemical-lab",
+  "coding-workshop",
+  "math-centre",
 ];
-const ANSWERS_PER_PLOT = 3;
 
-// Derived from saved progress, so the town keeps growing without extra storage.
-export default function Neighbourhood({ correct }: { correct: number }) {
-  const built = Math.floor(correct / ANSWERS_PER_PLOT);
-  const left = ANSWERS_PER_PLOT - (correct % ANSWERS_PER_PLOT);
+const BUILDING_ART: Record<BuildingId, { name: string; image: string }> = {
+  "power-station": { name: "Power Station", image: researchLabArtwork },
+  workshop: { name: "Workshop", image: codingStudioArtwork },
+  "research-lab": { name: "Research Lab", image: researchLabArtwork },
+  "math-centre": { name: "Maths Academy", image: mathsAcademyArtwork },
+  "chemical-lab": { name: "Chemical Lab", image: chemicalLabArtwork },
+  "coding-workshop": { name: "Coding Studio", image: codingStudioArtwork },
+};
+
+export default function Neighbourhood({ buildings }: { buildings: BuildingId[] }) {
+  const nextBuilding = BUILDING_ORDER.find((id) => !buildings.includes(id));
   return (
     <section className="neighbourhood" aria-label="Your growing neighbourhood">
       <h2>Your neighbourhood</h2>
       <p>
-        {left} more correct {left === 1 ? "answer" : "answers"} to add a {PLOTS[built % PLOTS.length]!.name.toLowerCase()}.
+        {buildings.length
+          ? `${buildings.length} ${buildings.length === 1 ? "building is" : "buildings are"} part of your town. Keep learning to grow Brightbridge.`
+          : "Complete a learning challenge to add your first illustrated building to Brightbridge."}
       </p>
       <ul>
-        {Array.from({ length: built }, (_, i) => {
-          const { name, icon: Icon } = PLOTS[i % PLOTS.length]!;
+        {buildings.map((id) => {
+          const building = BUILDING_ART[id];
           return (
-            <li key={i}>
-              <Icon size={28} />
-              {name}
+            <li key={id}>
+              <img src={building.image} alt="" loading="lazy" />
+              <span>{building.name}</span>
             </li>
           );
         })}
-        <li className="next">
-          <span>+</span>Next plot
-        </li>
+        {nextBuilding && (
+          <li className="next">
+            <span className="next-building-plus">+</span>
+            <span>Next: {BUILDING_ART[nextBuilding].name}</span>
+          </li>
+        )}
       </ul>
     </section>
   );

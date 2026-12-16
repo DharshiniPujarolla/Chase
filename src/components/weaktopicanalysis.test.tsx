@@ -54,6 +54,12 @@ describe("Learning Analysis", () => {
     render(<WeakTopicAnalysis progress={progress} onPractice={onPractice} />);
 
     expect(screen.getByText((content) => content.includes("Needs practice"))).toBeInTheDocument();
+    expect(
+      screen.getByText(/A fresh Gemini-generated question for this topic will appear when you start practice\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Selected from your .* existing question bank/),
+    ).not.toBeInTheDocument();
     expect(screen.getAllByText("Linear equations").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Area").length).toBeGreaterThan(0);
     expect(

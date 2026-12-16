@@ -41,3 +41,9 @@ npm run dev
 ```
 
 Create or view a key in [Google AI Studio](https://aistudio.google.com/apikey). For deployment, configure `GEMINI_API_KEY` as a server-side secret in the hosting environment. Never commit a real key, expose it with a `VITE_` variable, or send it to the browser. `.env.example` is a blank reference template; copy it only if you know how to keep the populated local copy private. See Google's [Gemini API key guidance](https://ai.google.dev/gemini-api/docs/api-key), [model list](https://ai.google.dev/gemini-api/docs/models), and [Interactions API guide](https://ai.google.dev/gemini-api/docs/interactions-overview).
+
+### Adaptive AI quiz questions
+
+The Maths, Physics, Chemistry, and C++ challenges keep the existing three-correct-answer reward target. The game tracks performance per concept and adjusts that concept's difficulty after correct or incorrect answers. When `GEMINI_API_KEY` is configured on the server, the next question is newly generated for the learner's subject, concept, mastery, and recent performance. If AI generation is unavailable or reaches a provider limit, the existing built-in adaptive question bank remains available as a fallback. Keep the key server-side in `.env` or your deployment's server environment; do not expose it through a `VITE_` variable.
+
+Completed challenge buildings in the neighbourhood now use illustrated artwork designed to match the teal-roof, brick-and-stone storybook town style.

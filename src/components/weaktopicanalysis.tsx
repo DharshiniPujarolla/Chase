@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronRight } from "lucide-react";
+import { BookOpen, Check, ChevronRight, Sparkles } from "lucide-react";
 
 import {
   getNextQuestionSelection,
@@ -215,14 +215,13 @@ export default function WeakTopicAnalysis({ progress, onPractice }: WeakTopicAna
                   ? `${recommendation.stats.incorrect} of ${recommendation.stats.attempts} independent questions were incorrect.`
                   : `${getStatusLabel(recommendation.status)} at difficulty ${recommendation.stats.difficulty}.`}
               </p>
-              <p className="mt-1 text-sm">
-                Next: {recommendation.nextSelection?.question.prompt}
-                {recommendation.nextSelection?.question.conceptId !== recommendation.conceptId &&
-                  ` (a prerequisite for ${recommendation.conceptLabel})`}
-              </p>
               <p className="mt-2 flex items-center gap-2 text-sm text-green-700">
                 <Check className="h-4 w-4" />
-                Selected from your {recommendation.conceptLabel} progress and the existing question bank.
+                Recommended from your {recommendation.conceptLabel} performance.
+              </p>
+              <p className="mt-2 flex items-center gap-2 text-sm text-blue-700">
+                <Sparkles className="h-4 w-4" />
+                A fresh Gemini-generated question for this topic will appear when you start practice.
               </p>
               <button
                 onClick={() => onPractice(recommendation.subject, recommendation.conceptId)}

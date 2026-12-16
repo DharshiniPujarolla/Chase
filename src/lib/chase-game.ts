@@ -58,7 +58,10 @@ export type GameProgress = {
   materials: number;
   rewardEvents: string[];
   subjectStats: Record<Subject, SubjectStats>;
-  townBuildings: Record<BuildingId, { status: BuildingStatus; cost: number; materials: number; completed: boolean }>;
+  townBuildings: Record<
+    BuildingId,
+    { status: BuildingStatus; cost: number; materials: number; completed: boolean }
+  >;
   plotsUnlocked: number;
 };
 
@@ -269,26 +272,31 @@ function normalizeConceptStats(value: unknown): ConceptStats | null {
   if (!isRecord(value)) return null;
 
   const rawAttempts = isFiniteNumber(value.attempts) ? Math.max(0, Math.floor(value.attempts)) : 0;
-  const correct = isFiniteNumber(value.correct)
-    ? Math.max(0, Math.floor(value.correct))
-    : 0;
+  const correct = isFiniteNumber(value.correct) ? Math.max(0, Math.floor(value.correct)) : 0;
   const incorrect = isFiniteNumber(value.incorrect)
     ? Math.max(0, Math.floor(value.incorrect))
     : Math.max(0, rawAttempts - correct);
   const attempts = Math.max(rawAttempts, correct + incorrect);
   const recentPerformance = Array.isArray(value.recentPerformance)
     ? value.recentPerformance
-      .filter((result): result is ConceptAnswerResult =>
-        result === "correct" || result === "incorrect" || result === "retry",
-      )
-      .slice(-RECENT_PERFORMANCE_LIMIT)
+        .filter(
+          (result): result is ConceptAnswerResult =>
+            result === "correct" || result === "incorrect" || result === "retry",
+        )
+        .slice(-RECENT_PERFORMANCE_LIMIT)
     : [];
   const hasDifficultyStats = isRecord(value.difficultyStats);
   const savedDifficulty = isFiniteNumber(value.difficulty) ? clampDifficulty(value.difficulty) : 1;
   const difficultyStats = {
-    1: normalizeDifficultyStats(isRecord(value.difficultyStats) ? value.difficultyStats["1"] : undefined),
-    2: normalizeDifficultyStats(isRecord(value.difficultyStats) ? value.difficultyStats["2"] : undefined),
-    3: normalizeDifficultyStats(isRecord(value.difficultyStats) ? value.difficultyStats["3"] : undefined),
+    1: normalizeDifficultyStats(
+      isRecord(value.difficultyStats) ? value.difficultyStats["1"] : undefined,
+    ),
+    2: normalizeDifficultyStats(
+      isRecord(value.difficultyStats) ? value.difficultyStats["2"] : undefined,
+    ),
+    3: normalizeDifficultyStats(
+      isRecord(value.difficultyStats) ? value.difficultyStats["3"] : undefined,
+    ),
   };
   if (!hasDifficultyStats) {
     difficultyStats[savedDifficulty as 1 | 2 | 3] = { attempted: attempts, correct, incorrect };
@@ -302,12 +310,12 @@ function normalizeConceptStats(value: unknown): ConceptStats | null {
   const mastery = calculateConceptMastery(correct, incorrect, recentPerformance);
   const questionAttempts = isRecord(value.questionAttempts)
     ? Object.fromEntries(
-      Object.entries(value.questionAttempts).flatMap(([questionId, count]) =>
-        isFiniteNumber(count) && Number.isInteger(count) && count > 0
-          ? [[questionId, count]]
-          : [],
-      ),
-    )
+        Object.entries(value.questionAttempts).flatMap(([questionId, count]) =>
+          isFiniteNumber(count) && Number.isInteger(count) && count > 0
+            ? [[questionId, count]]
+            : [],
+        ),
+      )
     : {};
 
   return {
@@ -349,21 +357,26 @@ function normalizeDifficultyStats(value: unknown): ConceptDifficultyStats {
   };
 }
 
-function summarizeSubjectConcepts(concepts: Record<string, ConceptStats>): Pick<
-  SubjectStats,
-  "attempts" | "correct" | "incorrect" | "mastery" | "difficulty"
-> {
+function summarizeSubjectConcepts(
+  concepts: Record<string, ConceptStats>,
+): Pick<SubjectStats, "attempts" | "correct" | "incorrect" | "mastery" | "difficulty"> {
   const conceptStats = Object.values(concepts);
   const attempts = conceptStats.reduce((total, stats) => total + stats.attempts, 0);
   const correct = conceptStats.reduce((total, stats) => total + stats.correct, 0);
   const incorrect = conceptStats.reduce((total, stats) => total + stats.incorrect, 0);
-  const evidence = conceptStats.reduce((total, stats) => total + stats.correct + stats.incorrect, 0);
-  const mastery = evidence > 0
-    ? Math.round(conceptStats.reduce(
-      (total, stats) => total + stats.mastery * (stats.correct + stats.incorrect),
-      0,
-    ) / evidence)
-    : 0;
+  const evidence = conceptStats.reduce(
+    (total, stats) => total + stats.correct + stats.incorrect,
+    0,
+  );
+  const mastery =
+    evidence > 0
+      ? Math.round(
+          conceptStats.reduce(
+            (total, stats) => total + stats.mastery * (stats.correct + stats.incorrect),
+            0,
+          ) / evidence,
+        )
+      : 0;
   const difficultyWeight = conceptStats.reduce(
     (total, stats) => total + stats.difficulty * Math.max(1, stats.attempts),
     0,
@@ -378,9 +391,10 @@ function summarizeSubjectConcepts(concepts: Record<string, ConceptStats>): Pick<
     correct,
     incorrect,
     mastery: Math.max(0, Math.min(100, mastery)),
-    difficulty: totalDifficultyWeight > 0
-      ? clampDifficulty(Math.round(difficultyWeight / totalDifficultyWeight))
-      : 1,
+    difficulty:
+      totalDifficultyWeight > 0
+        ? clampDifficulty(Math.round(difficultyWeight / totalDifficultyWeight))
+        : 1,
   };
 }
 
@@ -394,29 +408,41 @@ function restoreSubjectStats(value: unknown): Record<Subject, SubjectStats> {
         return [subject, DEFAULT_SUBJECT_STATS()];
       }
 
-      const attempts = isFiniteNumber(subjectValue.attempts) ? Math.max(0, subjectValue.attempts) : 0;
+      const attempts = isFiniteNumber(subjectValue.attempts)
+        ? Math.max(0, subjectValue.attempts)
+        : 0;
       const correct = isFiniteNumber(subjectValue.correct) ? Math.max(0, subjectValue.correct) : 0;
       const concepts = isRecord(subjectValue.concepts) ? subjectValue.concepts : {};
       const normalizedConceptEntries = Object.entries(concepts).flatMap(([name, stats]) => {
-          const normalized = normalizeConceptStats(stats);
-          if (!normalized) return [];
-          if (name === LEGACY_CONCEPT_KEY) return [[name, normalized] as const];
-          const matchingQuestions = QUESTIONS.filter(
-            (question) => question.subject === subject && question.concept === name,
-          );
-          const conceptIds = new Set(matchingQuestions.map((question) => question.conceptId));
-          const stableKey = conceptIds.size === 1
+        const normalized = normalizeConceptStats(stats);
+        if (!normalized) return [];
+        if (name === LEGACY_CONCEPT_KEY) return [[name, normalized] as const];
+        const matchingQuestions = QUESTIONS.filter(
+          (question) => question.subject === subject && question.concept === name,
+        );
+        const conceptIds = new Set(matchingQuestions.map((question) => question.conceptId));
+        const stableKey =
+          conceptIds.size === 1
             ? [...conceptIds][0]!
-            : QUESTIONS.some((question) => question.subject === subject && question.conceptId === name)
+            : QUESTIONS.some(
+                  (question) => question.subject === subject && question.conceptId === name,
+                )
               ? name
               : LEGACY_CONCEPT_KEY;
-          return [[stableKey, normalized] as const];
-        });
-      const normalizedConcepts = Object.fromEntries(normalizedConceptEntries) as Record<string, ConceptStats>;
-      const knownAttempts = Object.values(normalizedConcepts)
-        .reduce((total, stats) => total + stats.attempts, 0);
-      const knownCorrect = Object.values(normalizedConcepts)
-        .reduce((total, stats) => total + stats.correct, 0);
+        return [[stableKey, normalized] as const];
+      });
+      const normalizedConcepts = Object.fromEntries(normalizedConceptEntries) as Record<
+        string,
+        ConceptStats
+      >;
+      const knownAttempts = Object.values(normalizedConcepts).reduce(
+        (total, stats) => total + stats.attempts,
+        0,
+      );
+      const knownCorrect = Object.values(normalizedConcepts).reduce(
+        (total, stats) => total + stats.correct,
+        0,
+      );
       const legacyAttempts = Math.max(0, Math.floor(attempts - knownAttempts));
       const legacyCorrect = Math.min(
         legacyAttempts,
@@ -436,10 +462,13 @@ function restoreSubjectStats(value: unknown): Record<Subject, SubjectStats> {
           normalizedConcepts[LEGACY_CONCEPT_KEY] = legacyStats;
         }
       }
-      return [subject, {
-        ...summarizeSubjectConcepts(normalizedConcepts),
-        concepts: normalizedConcepts,
-      }];
+      return [
+        subject,
+        {
+          ...summarizeSubjectConcepts(normalizedConcepts),
+          concepts: normalizedConcepts,
+        },
+      ];
     }),
   ) as Record<Subject, SubjectStats>;
 }
@@ -451,17 +480,20 @@ function restoreTownBuildings(value: unknown): GameProgress["townBuildings"] {
       const savedBuilding = stored[buildingId];
       const initialBuilding = INITIAL_PROGRESS.townBuildings[buildingId];
       const completed = isRecord(savedBuilding) && savedBuilding.completed === true;
-      return [buildingId, {
-        ...initialBuilding,
-        ...(isRecord(savedBuilding) && isFiniteNumber(savedBuilding.cost)
-          ? { cost: Math.max(0, savedBuilding.cost) }
-          : {}),
-        ...(isRecord(savedBuilding) && isFiniteNumber(savedBuilding.materials)
-          ? { materials: Math.max(0, savedBuilding.materials) }
-          : {}),
-        completed,
-        status: completed ? "completed" : initialBuilding.status,
-      }];
+      return [
+        buildingId,
+        {
+          ...initialBuilding,
+          ...(isRecord(savedBuilding) && isFiniteNumber(savedBuilding.cost)
+            ? { cost: Math.max(0, savedBuilding.cost) }
+            : {}),
+          ...(isRecord(savedBuilding) && isFiniteNumber(savedBuilding.materials)
+            ? { materials: Math.max(0, savedBuilding.materials) }
+            : {}),
+          completed,
+          status: completed ? "completed" : initialBuilding.status,
+        },
+      ];
     }),
   ) as GameProgress["townBuildings"];
 }
@@ -502,7 +534,9 @@ export function restoreGameProgress(value: unknown): GameProgress | null {
       : answered.map((id) => `reward:${id}`),
     subjectStats: restoreSubjectStats(value.subjectStats),
     townBuildings: restoreTownBuildings(value.townBuildings),
-    plotsUnlocked: isFiniteNumber(value.plotsUnlocked) ? Math.max(2, Math.floor(value.plotsUnlocked)) : 2,
+    plotsUnlocked: isFiniteNumber(value.plotsUnlocked)
+      ? Math.max(2, Math.floor(value.plotsUnlocked))
+      : 2,
   };
 
   if (progress.builtWorkshop) {
@@ -580,7 +614,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["They all go out", "They get brighter", "Nothing changes", "They change color"],
     answer: "They all go out",
     hint: "A series circuit has only one path for electricity.",
-    explanation: "In a series circuit, all bulbs share the same single path, so breaking one bulb opens the circuit.",
+    explanation:
+      "In a series circuit, all bulbs share the same single path, so breaking one bulb opens the circuit.",
   },
   {
     id: "resistance",
@@ -599,10 +634,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "physics",
     concept: "Parallel circuits",
     prompt: "Why can bulbs in a parallel circuit stay lit when another bulb is removed?",
-    options: ["The battery doubles", "Each bulb has its own path", "Resistance becomes zero", "Current stops flowing"],
+    options: [
+      "The battery doubles",
+      "Each bulb has its own path",
+      "Resistance becomes zero",
+      "Current stops flowing",
+    ],
     answer: "Each bulb has its own path",
     hint: "Look for how many independent paths current can follow.",
-    explanation: "Parallel circuits provide separate branches, so a break in one branch does not stop the others.",
+    explanation:
+      "Parallel circuits provide separate branches, so a break in one branch does not stop the others.",
   },
   {
     id: "power",
@@ -711,7 +752,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "mathematics",
     concept: "Ratios",
-    prompt: "If the ratio of red to blue marbles is 3:5 and there are 40 marbles total, how many are blue?",
+    prompt:
+      "If the ratio of red to blue marbles is 3:5 and there are 40 marbles total, how many are blue?",
     options: ["12", "15", "20", "25"],
     answer: "25",
     hint: "The total group size is 3 + 5 = 8 parts.",
@@ -892,10 +934,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Chemical reactions",
     prompt: "Why does increasing temperature usually speed up a chemical reaction?",
-    options: ["Particles move slower", "Particles collide less often", "Particles have more energy and collide more often", "Nothing changes"],
+    options: [
+      "Particles move slower",
+      "Particles collide less often",
+      "Particles have more energy and collide more often",
+      "Nothing changes",
+    ],
     answer: "Particles have more energy and collide more often",
     hint: "Higher temperature means faster particle movement.",
-    explanation: "Faster-moving particles have more kinetic energy and collide more often, increasing reaction rate.",
+    explanation:
+      "Faster-moving particles have more kinetic energy and collide more often, increasing reaction rate.",
   },
   {
     id: "acid-base",
@@ -928,7 +976,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["An element", "A compound", "A single atom", "A mixture of metals"],
     answer: "A compound",
     hint: "Look at the formula: it contains more than one type of element chemically joined.",
-    explanation: "Water is a compound because hydrogen and oxygen atoms are chemically bonded in a fixed ratio.",
+    explanation:
+      "Water is a compound because hydrogen and oxygen atoms are chemically bonded in a fixed ratio.",
   },
   {
     id: "atom-electron",
@@ -939,7 +988,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["Proton", "Neutron", "Electron", "Nucleus"],
     answer: "Electron",
     hint: "This very light particle moves around the atom's nucleus.",
-    explanation: "Electrons have a negative charge; protons are positive and neutrons have no charge.",
+    explanation:
+      "Electrons have a negative charge; protons are positive and neutrons have no charge.",
     prerequisiteConcepts: ["Particle identification"],
   },
   {
@@ -951,7 +1001,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["Nitrogen", "Neon", "Sodium", "Nickel"],
     answer: "Sodium",
     hint: "Its symbol comes from the Latin name natrium.",
-    explanation: "Na is the symbol for sodium. Chemical symbols can come from an element's Latin name.",
+    explanation:
+      "Na is the symbol for sodium. Chemical symbols can come from an element's Latin name.",
   },
   {
     id: "reaction-products",
@@ -962,7 +1013,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["Reactants", "Products", "Elements", "Solvents"],
     answer: "Products",
     hint: "Reactants go in; the substances formed come out.",
-    explanation: "Products are the new substances formed from reactants during a chemical reaction.",
+    explanation:
+      "Products are the new substances formed from reactants during a chemical reaction.",
   },
   {
     id: "bonding-ionic",
@@ -978,7 +1030,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     ],
     answer: "Attraction between positive and negative ions",
     hint: "Sodium chloride is an ionic compound with oppositely charged particles.",
-    explanation: "Ionic bonding is the electrostatic attraction between oppositely charged ions, such as Na⁺ and Cl⁻.",
+    explanation:
+      "Ionic bonding is the electrostatic attraction between oppositely charged ions, such as Na⁺ and Cl⁻.",
   },
   {
     id: "balance-water",
@@ -989,7 +1042,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["H₂ + O₂ → H₂O", "2H₂ + O₂ → 2H₂O", "H₂ + 2O₂ → H₂O", "2H₂ + 2O₂ → H₂O"],
     answer: "2H₂ + O₂ → 2H₂O",
     hint: "Count each kind of atom on both sides; change coefficients, not formula subscripts.",
-    explanation: "The balanced equation has four hydrogen atoms and two oxygen atoms on each side: 2H₂ + O₂ → 2H₂O.",
+    explanation:
+      "The balanced equation has four hydrogen atoms and two oxygen atoms on each side: 2H₂ + O₂ → 2H₂O.",
   },
   {
     id: "acid-ph",
@@ -1000,7 +1054,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["It is acidic", "It is neutral", "It is basic", "It contains no ions"],
     answer: "It is acidic",
     hint: "Values below 7 on the pH scale are acidic.",
-    explanation: "A pH below 7 is acidic; pH 7 is neutral, and values above 7 are basic in the usual aqueous scale.",
+    explanation:
+      "A pH below 7 is acidic; pH 7 is neutral, and values above 7 are basic in the usual aqueous scale.",
   },
   {
     id: "neutralization",
@@ -1008,7 +1063,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Acids and bases",
     prompt: "What are the products of hydrochloric acid reacting with sodium hydroxide?",
-    options: ["Sodium chloride and water", "Hydrogen and oxygen", "Sodium and chlorine gas", "Carbon dioxide and water"],
+    options: [
+      "Sodium chloride and water",
+      "Hydrogen and oxygen",
+      "Sodium and chlorine gas",
+      "Carbon dioxide and water",
+    ],
     answer: "Sodium chloride and water",
     hint: "An acid reacting with a base is a neutralization reaction.",
     explanation: "HCl + NaOH → NaCl + H₂O. Acid-base neutralization forms a salt and water.",
@@ -1018,11 +1078,13 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "chemistry",
     concept: "Periodic table",
-    prompt: "Elements in the same column (group) of the periodic table often have similar chemistry because they have the same number of what?",
+    prompt:
+      "Elements in the same column (group) of the periodic table often have similar chemistry because they have the same number of what?",
     options: ["Electron shells", "Valence electrons", "Neutrons", "Isotopes"],
     answer: "Valence electrons",
     hint: "These are the outer-shell electrons involved in bonding.",
-    explanation: "For main-group elements, members of the same group generally share the same number of valence electrons, giving them similar chemical behavior.",
+    explanation:
+      "For main-group elements, members of the same group generally share the same number of valence electrons, giving them similar chemical behavior.",
   },
   {
     id: "bonding-covalent",
@@ -1030,7 +1092,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Chemical bonding",
     prompt: "How do atoms usually form a covalent bond?",
-    options: ["By sharing electron pairs", "By sharing protons", "By losing all neutrons", "By becoming the same element"],
+    options: [
+      "By sharing electron pairs",
+      "By sharing protons",
+      "By losing all neutrons",
+      "By becoming the same element",
+    ],
     answer: "By sharing electron pairs",
     hint: "Think of two atoms using some outer electrons together.",
     explanation: "A covalent bond forms when atoms share one or more pairs of electrons.",
@@ -1055,7 +1122,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["Proton", "Neutron", "Electron", "Nucleus"],
     answer: "Electron",
     hint: "It moves around the nucleus and has the opposite charge to a proton.",
-    explanation: "An electron has a negative charge; protons are positive and neutrons are neutral.",
+    explanation:
+      "An electron has a negative charge; protons are positive and neutrons are neutral.",
     prerequisiteConcepts: ["Particle identification"],
   },
   {
@@ -1067,7 +1135,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["4", "8", "16", "It depends on the isotope"],
     answer: "8",
     hint: "The atomic number is the count of protons.",
-    explanation: "An element's atomic number equals its number of protons, so this atom has 8 protons.",
+    explanation:
+      "An element's atomic number equals its number of protons, so this atom has 8 protons.",
   },
   {
     id: "atom-mass-number-medium",
@@ -1097,10 +1166,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Periodic table",
     prompt: "What does an element's atomic number tell you?",
-    options: ["Its number of protons", "Its number of neutrons in every isotope", "Its number of compounds", "Its number of electron shells only"],
+    options: [
+      "Its number of protons",
+      "Its number of neutrons in every isotope",
+      "Its number of compounds",
+      "Its number of electron shells only",
+    ],
     answer: "Its number of protons",
     hint: "This number identifies the element and is shown on the periodic table.",
-    explanation: "The atomic number is the number of protons in an atom's nucleus. It defines which element the atom is.",
+    explanation:
+      "The atomic number is the number of protons in an atom's nucleus. It defines which element the atom is.",
   },
   {
     id: "reaction-reactants",
@@ -1111,14 +1186,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["Products", "Reactants", "Indicators", "Isotopes"],
     answer: "Reactants",
     hint: "They take part in the reaction and are written before the arrow.",
-    explanation: "Reactants are the starting substances in a chemical reaction; products are formed after the reaction.",
+    explanation:
+      "Reactants are the starting substances in a chemical reaction; products are formed after the reaction.",
   },
   {
     id: "reaction-conservation",
     level: 3,
     subject: "chemistry",
     concept: "Chemical reactions",
-    prompt: "Why must a correctly balanced chemical equation have the same number of each type of atom on both sides?",
+    prompt:
+      "Why must a correctly balanced chemical equation have the same number of each type of atom on both sides?",
     options: [
       "Atoms are rearranged, not created or destroyed in the reaction",
       "Every reaction uses the same number of molecules",
@@ -1127,14 +1204,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     ],
     answer: "Atoms are rearranged, not created or destroyed in the reaction",
     hint: "Think about conservation of matter during an ordinary chemical reaction.",
-    explanation: "Chemical reactions rearrange atoms. Conservation of matter means each element's atom count is unchanged overall.",
+    explanation:
+      "Chemical reactions rearrange atoms. Conservation of matter means each element's atom count is unchanged overall.",
   },
   {
     id: "balance-hydrogen-chlorine",
     level: 1,
     subject: "chemistry",
     concept: "Balancing equations",
-    prompt: "Which equation is balanced for hydrogen reacting with chlorine to make hydrogen chloride?",
+    prompt:
+      "Which equation is balanced for hydrogen reacting with chlorine to make hydrogen chloride?",
     options: ["H₂ + Cl₂ → 2HCl", "H₂ + Cl₂ → HCl", "2H₂ + Cl₂ → HCl", "H₂ + 2Cl₂ → HCl"],
     answer: "H₂ + Cl₂ → 2HCl",
     hint: "Count two hydrogen atoms and two chlorine atoms on both sides.",
@@ -1160,7 +1239,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["Acidic", "Neutral", "Basic", "A pure element"],
     answer: "Basic",
     hint: "Aqueous solutions above pH 7 are usually described as basic.",
-    explanation: "A pH greater than 7 is basic (alkaline); pH 7 is neutral and values below 7 are acidic.",
+    explanation:
+      "A pH greater than 7 is basic (alkaline); pH 7 is neutral and values below 7 are acidic.",
   },
   {
     id: "bonding-ionic-easy",
@@ -1171,7 +1251,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["A metal and a non-metal", "Two noble gases", "Two neutrons", "Two water molecules"],
     answer: "A metal and a non-metal",
     hint: "One atom can transfer electrons to the other, creating oppositely charged ions.",
-    explanation: "Ionic compounds commonly form when a metal transfers electrons to a non-metal, making ions that attract.",
+    explanation:
+      "Ionic compounds commonly form when a metal transfers electrons to a non-metal, making ions that attract.",
   },
   {
     id: "compound-carbon-dioxide",
@@ -1182,7 +1263,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["1", "2", "3", "4"],
     answer: "2",
     hint: "The small 2 after O applies to the oxygen symbol.",
-    explanation: "In CO₂ the subscript 2 means each molecule contains two oxygen atoms and one carbon atom.",
+    explanation:
+      "In CO₂ the subscript 2 means each molecule contains two oxygen atoms and one carbon atom.",
   },
   {
     id: "variable-type",
@@ -1193,7 +1275,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["1score", "score_1", "score-value", "score value"],
     answer: "score_1",
     hint: "Variable names usually cannot start with a number and cannot contain spaces.",
-    explanation: "A valid variable name must follow naming rules; score_1 is legal in most languages.",
+    explanation:
+      "A valid variable name must follow naming rules; score_1 is legal in most languages.",
   },
   {
     id: "if-condition",
@@ -1201,10 +1284,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Conditional statements",
     prompt: "What does an if statement do?",
-    options: ["Terminates the program", "Runs code only when a condition is true", "Creates a loop", "Declares a variable"],
+    options: [
+      "Terminates the program",
+      "Runs code only when a condition is true",
+      "Creates a loop",
+      "Declares a variable",
+    ],
     answer: "Runs code only when a condition is true",
     hint: "An if statement checks a condition before deciding what to do.",
-    explanation: "If statements allow conditional logic by running code only when a test evaluates to true.",
+    explanation:
+      "If statements allow conditional logic by running code only when a test evaluates to true.",
   },
   {
     id: "loop-repeat",
@@ -1212,7 +1301,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Loops",
     prompt: "Why use a loop in code?",
-    options: ["To repeat a task without writing it many times", "To delete variables", "To prevent errors", "To print only one value"],
+    options: [
+      "To repeat a task without writing it many times",
+      "To delete variables",
+      "To prevent errors",
+      "To print only one value",
+    ],
     answer: "To repeat a task without writing it many times",
     hint: "Loops are designed for repeated actions.",
     explanation: "A loop repeatedly executes the same block of code, which reduces duplication.",
@@ -1234,10 +1328,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Functions",
     prompt: "What is the main purpose of a function?",
-    options: ["To store a single constant", "To group repeated logic into one reusable block", "To make code run slower", "To disable debugging"],
+    options: [
+      "To store a single constant",
+      "To group repeated logic into one reusable block",
+      "To make code run slower",
+      "To disable debugging",
+    ],
     answer: "To group repeated logic into one reusable block",
     hint: "Functions are used to package instructions so they can be reused.",
-    explanation: "Functions allow code to be reused and organized, reducing repetition in programs.",
+    explanation:
+      "Functions allow code to be reused and organized, reducing repetition in programs.",
   },
   {
     id: "cpp-variable",
@@ -1245,18 +1345,24 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Variables and data types",
     prompt: "What value is stored in `count` after this C++ statement? `int count = 4;`",
-    options: ["The integer 4", "The text \"count\"", "The decimal 4.0 only", "No value"],
+    options: ["The integer 4", 'The text "count"', "The decimal 4.0 only", "No value"],
     answer: "The integer 4",
     hint: "`int` declares a whole-number variable, and `=` assigns its starting value.",
-    explanation: "`int count = 4;` creates an integer variable named count and stores the value 4 in it.",
+    explanation:
+      "`int count = 4;` creates an integer variable named count and stores the value 4 in it.",
   },
   {
     id: "cpp-output",
     level: 1,
     subject: "computer-science",
     concept: "Input and output",
-    prompt: "What does `std::cout << \"Hi\";` do in C++?",
-    options: ["Prints Hi", "Reads Hi from the keyboard", "Creates a variable named Hi", "Ends the program"],
+    prompt: 'What does `std::cout << "Hi";` do in C++?',
+    options: [
+      "Prints Hi",
+      "Reads Hi from the keyboard",
+      "Creates a variable named Hi",
+      "Ends the program",
+    ],
     answer: "Prints Hi",
     hint: "`cout` sends output to the console, and `<<` sends a value to it.",
     explanation: "`std::cout` writes output to the console, so this statement displays Hi.",
@@ -1267,7 +1373,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Conditional statements",
     prompt: "When does the body of `if (score >= 10) { ... }` run?",
-    options: ["When score is at least 10", "Only when score is below 10", "Every time, regardless of score", "Only when score is text"],
+    options: [
+      "When score is at least 10",
+      "Only when score is below 10",
+      "Every time, regardless of score",
+      "Only when score is text",
+    ],
     answer: "When score is at least 10",
     hint: "`>=` means greater than or equal to.",
     explanation: "The condition is true when score is 10 or larger, so then the if body runs.",
@@ -1277,7 +1388,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "computer-science",
     concept: "Loops",
-    prompt: "What does this C++ code print?\n\nint sum = 0;\nfor (int i = 1; i <= 3; i++) {\n    sum += i;\n}\ncout << sum;",
+    prompt:
+      "What does this C++ code print?\n\nint sum = 0;\nfor (int i = 1; i <= 3; i++) {\n    sum += i;\n}\ncout << sum;",
     options: ["3", "5", "6", "123"],
     answer: "6",
     hint: "Trace i as 1, then 2, then 3, adding each value to sum.",
@@ -1288,18 +1400,21 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "computer-science",
     concept: "Loops",
-    prompt: "What values are printed by this C++ code?\n\nint i = 0;\nwhile (i < 3) {\n    cout << i;\n    i++;\n}",
+    prompt:
+      "What values are printed by this C++ code?\n\nint i = 0;\nwhile (i < 3) {\n    cout << i;\n    i++;\n}",
     options: ["0 1 2", "1 2 3", "0 1 2 3", "The loop never ends"],
     answer: "0 1 2",
     hint: "The condition is checked before each pass, and i increases at the end.",
-    explanation: "The loop prints 0, 1, and 2. When i becomes 3, i < 3 is false and the loop stops.",
+    explanation:
+      "The loop prints 0, 1, and 2. When i becomes 3, i < 3 is false and the loop stops.",
   },
   {
     id: "cpp-function",
     level: 2,
     subject: "computer-science",
     concept: "Functions",
-    prompt: "What does `int doubleIt(int n) { return n * 2; }` return when called as `doubleIt(4)`?",
+    prompt:
+      "What does `int doubleIt(int n) { return n * 2; }` return when called as `doubleIt(4)`?",
     options: ["2", "4", "6", "8"],
     answer: "8",
     hint: "Substitute 4 for n, then multiply by 2.",
@@ -1310,7 +1425,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 3,
     subject: "computer-science",
     concept: "Arrays",
-    prompt: "Given this C++ array, what does `cout << values[1];` print?\n\nint values[3] = {4, 7, 9};",
+    prompt:
+      "Given this C++ array, what does `cout << values[1];` print?\n\nint values[3] = {4, 7, 9};",
     options: ["4", "7", "9", "1"],
     answer: "7",
     hint: "C++ array indexing starts at zero: indices 0, 1, and 2.",
@@ -1321,7 +1437,7 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 3,
     subject: "computer-science",
     concept: "Strings",
-    prompt: "What does `std::string word = \"cat\"; word.size();` report?",
+    prompt: 'What does `std::string word = "cat"; word.size();` report?',
     options: ["2", "3", "4", "The letter c"],
     answer: "3",
     hint: "Count the characters in the string.",
@@ -1336,7 +1452,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["=", "==", "+=", "->"],
     answer: "==",
     hint: "A single equals sign assigns a value; comparison uses a different operator.",
-    explanation: "`==` tests whether two values are equal. A single `=` assigns a value and is not the equality comparison operator.",
+    explanation:
+      "`==` tests whether two values are equal. A single `=` assigns a value and is not the equality comparison operator.",
   },
   {
     id: "cpp-input",
@@ -1344,32 +1461,47 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Input and output",
     prompt: "What does `std::cin >> age;` do in C++?",
-    options: ["Reads a value from input and stores it in age", "Prints age to the screen", "Creates a loop", "Clears the variable"],
+    options: [
+      "Reads a value from input and stores it in age",
+      "Prints age to the screen",
+      "Creates a loop",
+      "Clears the variable",
+    ],
     answer: "Reads a value from input and stores it in age",
     hint: "`cin` is the console input stream; `>>` sends the entered value into a variable.",
-    explanation: "`std::cin >> age;` waits for input and stores the entered value in the variable named age.",
+    explanation:
+      "`std::cin >> age;` waits for input and stores the entered value in the variable named age.",
   },
   {
     id: "cpp-stream-arithmetic",
     level: 2,
     subject: "computer-science",
     concept: "Input and output",
-    prompt: "If the user enters 4, what does this C++ code print?\n\nint number;\nstd::cin >> number;\nstd::cout << number + 1;",
+    prompt:
+      "If the user enters 4, what does this C++ code print?\n\nint number;\nstd::cin >> number;\nstd::cout << number + 1;",
     options: ["3", "4", "5", "number + 1"],
     answer: "5",
     hint: "First store the input in number, then add one before printing.",
-    explanation: "The input makes number equal to 4. The output expression is 4 + 1, so the program prints 5.",
+    explanation:
+      "The input makes number equal to 4. The output expression is 4 + 1, so the program prints 5.",
   },
   {
     id: "cpp-getline",
     level: 3,
     subject: "computer-science",
     concept: "Input and output",
-    prompt: "Which C++ function reads an entire line, including spaces, into a string named `name`?",
-    options: ["std::getline(std::cin, name)", "std::cout >> name", "std::cin << name", "std::printline(name)"],
+    prompt:
+      "Which C++ function reads an entire line, including spaces, into a string named `name`?",
+    options: [
+      "std::getline(std::cin, name)",
+      "std::cout >> name",
+      "std::cin << name",
+      "std::printline(name)",
+    ],
     answer: "std::getline(std::cin, name)",
     hint: "The function name combines the words for getting a complete line.",
-    explanation: "`std::getline` reads characters up to the line ending, including spaces, and stores them in the string.",
+    explanation:
+      "`std::getline` reads characters up to the line ending, including spaces, and stores them in the string.",
   },
   {
     id: "cpp-double-variable",
@@ -1399,10 +1531,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Loops",
     prompt: "What is a common reason to use a `for` loop in C++?",
-    options: ["Repeat instructions, often a known number of times", "Store a decimal value", "Compare two strings only", "End a function immediately"],
+    options: [
+      "Repeat instructions, often a known number of times",
+      "Store a decimal value",
+      "Compare two strings only",
+      "End a function immediately",
+    ],
     answer: "Repeat instructions, often a known number of times",
     hint: "A loop runs its body repeatedly while its condition allows it.",
-    explanation: "A `for` loop is useful for repeating work, especially when the number of repetitions is known or controlled by a counter.",
+    explanation:
+      "A `for` loop is useful for repeating work, especially when the number of repetitions is known or controlled by a counter.",
     prerequisiteConcepts: ["Variables and data types"],
   },
   {
@@ -1410,7 +1548,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 1,
     subject: "computer-science",
     concept: "Loops",
-    prompt: "How many times does this loop print `Go`?\n\nfor (int i = 0; i < 2; i++) {\n    cout << \"Go\";\n}",
+    prompt:
+      'How many times does this loop print `Go`?\n\nfor (int i = 0; i < 2; i++) {\n    cout << "Go";\n}',
     options: ["1", "2", "3", "It never runs"],
     answer: "2",
     hint: "The counter takes the values 0 and 1 before the condition becomes false.",
@@ -1422,7 +1561,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 1,
     subject: "computer-science",
     concept: "Loops",
-    prompt: "What is the first value printed by this loop?\n\nfor (int i = 2; i < 5; i++) {\n    cout << i;\n}",
+    prompt:
+      "What is the first value printed by this loop?\n\nfor (int i = 2; i < 5; i++) {\n    cout << i;\n}",
     options: ["0", "1", "2", "5"],
     answer: "2",
     hint: "The loop starts by setting i to 2 before checking the condition.",
@@ -1434,7 +1574,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 3,
     subject: "computer-science",
     concept: "Loops",
-    prompt: "How many times does `cout << \"*\";` run?\n\nfor (int row = 0; row < 2; row++) {\n    for (int col = 0; col < 3; col++) {\n        cout << \"*\";\n    }\n}",
+    prompt:
+      'How many times does `cout << "*";` run?\n\nfor (int row = 0; row < 2; row++) {\n    for (int col = 0; col < 3; col++) {\n        cout << "*";\n    }\n}',
     options: ["2", "3", "5", "6"],
     answer: "6",
     hint: "The inner loop runs three times for each of the two outer-loop passes.",
@@ -1456,7 +1597,7 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "computer-science",
     concept: "Strings",
-    prompt: "What is the result of `std::string first = \"Chase\"; first.size();`?",
+    prompt: 'What is the result of `std::string first = "Chase"; first.size();`?',
     options: ["4", "5", "6", "The letter C"],
     answer: "5",
     hint: "Count the letters in Chase; there is no extra space in the string.",
@@ -1467,11 +1608,13 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "computer-science",
     concept: "Conditional statements",
-    prompt: "What does this code print when `score` is 8?\n\nif (score >= 10) {\n    cout << \"Ready\";\n} else {\n    cout << \"Keep going\";\n}",
+    prompt:
+      'What does this code print when `score` is 8?\n\nif (score >= 10) {\n    cout << "Ready";\n} else {\n    cout << "Keep going";\n}',
     options: ["Ready", "Keep going", "8", "Nothing"],
     answer: "Keep going",
     hint: "Since 8 is less than 10, the if condition is false and the else branch runs.",
-    explanation: "The condition 8 >= 10 is false, so the program executes the `else` branch and prints Keep going.",
+    explanation:
+      "The condition 8 >= 10 is false, so the program executes the `else` branch and prints Keep going.",
   },
   {
     id: "equation-hard-distribute",
@@ -1511,7 +1654,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     ],
     answer: "Proton +, neutron 0, electron −",
     hint: "A proton is positive, an electron is negative, and a neutron has no charge.",
-    explanation: "Protons carry positive charge, neutrons are neutral, and electrons carry negative charge.",
+    explanation:
+      "Protons carry positive charge, neutrons are neutral, and electrons carry negative charge.",
     prerequisiteConcepts: ["Particle identification"],
   },
   {
@@ -1535,7 +1679,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["2−", "1−", "1+", "2+"],
     answer: "2+",
     hint: "Compare the positive proton count with the negative electron count.",
-    explanation: "There are two more positive protons than negative electrons, so the ion has a 2+ charge.",
+    explanation:
+      "There are two more positive protons than negative electrons, so the ion has a 2+ charge.",
     prerequisiteConcepts: ["Particle identification"],
   },
   {
@@ -1547,7 +1692,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["2−", "1−", "1+", "2+"],
     answer: "2+",
     hint: "Electrons are negative, so losing them leaves more positive charge.",
-    explanation: "Losing two negatively charged electrons leaves the atom with an overall 2+ charge.",
+    explanation:
+      "Losing two negatively charged electrons leaves the atom with an overall 2+ charge.",
     prerequisiteConcepts: ["Particle identification"],
   },
   {
@@ -1580,7 +1726,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     ],
     answer: "In the space around the nucleus",
     hint: "The nucleus contains protons and neutrons.",
-    explanation: "Electrons occupy the region around the nucleus, while protons and neutrons are in the nucleus.",
+    explanation:
+      "Electrons occupy the region around the nucleus, while protons and neutrons are in the nucleus.",
   },
   {
     id: "ohms-law-hard-power",
@@ -1642,11 +1789,13 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 3,
     subject: "mathematics",
     concept: "Fractions",
-    prompt: "A tank is 2/3 full. What fraction of its current water must be used to leave it 1/3 full?",
+    prompt:
+      "A tank is 2/3 full. What fraction of its current water must be used to leave it 1/3 full?",
     options: ["1/3", "1/2", "2/3", "3/4"],
     answer: "1/2",
     hint: "Compare the amount to remove, 1/3 of the tank, with the current 2/3.",
-    explanation: "Removing 1/3 of the tank from its current 2/3 leaves 1/3. That removed amount is half of 2/3.",
+    explanation:
+      "Removing 1/3 of the tank from its current 2/3 leaves 1/3. That removed amount is half of 2/3.",
   },
   {
     id: "multiplication-packs-easy",
@@ -1708,7 +1857,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "mathematics",
     concept: "Ratios",
-    prompt: "Blue and white paint are mixed in a 2:3 ratio. If 10 litres of blue paint are used, how much white paint is needed?",
+    prompt:
+      "Blue and white paint are mixed in a 2:3 ratio. If 10 litres of blue paint are used, how much white paint is needed?",
     options: ["12 L", "15 L", "20 L", "25 L"],
     answer: "15 L",
     hint: "The blue part is multiplied by 5, so multiply the white part by 5 too.",
@@ -1753,10 +1903,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Atoms",
     prompt: "Two isotopes of carbon both have 6 protons but different mass numbers. What differs?",
-    options: ["Their proton numbers", "Their neutron numbers", "Their element symbols", "Their nuclear charges"],
+    options: [
+      "Their proton numbers",
+      "Their neutron numbers",
+      "Their element symbols",
+      "Their nuclear charges",
+    ],
     answer: "Their neutron numbers",
     hint: "Mass number is protons plus neutrons; the proton count stays fixed for an element.",
-    explanation: "Isotopes of an element have the same number of protons but different numbers of neutrons.",
+    explanation:
+      "Isotopes of an element have the same number of protons but different numbers of neutrons.",
   },
   {
     id: "balance-magnesium-easy",
@@ -1797,7 +1953,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Chemical bonding",
     prompt: "What happens to an electron when sodium forms a Na⁺ ion?",
-    options: ["Sodium gains one electron", "Sodium loses one electron", "Sodium shares one neutron", "Nothing changes"],
+    options: [
+      "Sodium gains one electron",
+      "Sodium loses one electron",
+      "Sodium shares one neutron",
+      "Nothing changes",
+    ],
     answer: "Sodium loses one electron",
     hint: "A positive ion has fewer electrons than protons.",
     explanation: "A sodium atom loses one negatively charged electron to form Na⁺.",
@@ -1830,10 +1991,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Chemical reactions",
     prompt: "Which observation can be evidence that a chemical reaction has occurred?",
-    options: ["A new gas forms", "A shape is cut smaller", "A solid is moved", "A liquid is poured"],
+    options: [
+      "A new gas forms",
+      "A shape is cut smaller",
+      "A solid is moved",
+      "A liquid is poured",
+    ],
     answer: "A new gas forms",
     hint: "Look for evidence that a new substance has been produced.",
-    explanation: "Gas production can indicate that a new substance formed during a chemical reaction.",
+    explanation:
+      "Gas production can indicate that a new substance formed during a chemical reaction.",
   },
   {
     id: "reaction-conservation-hard",
@@ -1841,10 +2008,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Chemical reactions",
     prompt: "In a closed system, why does total mass stay the same during a chemical reaction?",
-    options: ["Atoms are rearranged, not created or destroyed", "Reactants vanish completely", "Products have no mass", "Energy becomes atoms"],
+    options: [
+      "Atoms are rearranged, not created or destroyed",
+      "Reactants vanish completely",
+      "Products have no mass",
+      "Energy becomes atoms",
+    ],
     answer: "Atoms are rearranged, not created or destroyed",
     hint: "Count the atoms before and after the reaction.",
-    explanation: "Chemical reactions rearrange atoms; in a closed system the same atoms remain, so total mass is conserved.",
+    explanation:
+      "Chemical reactions rearrange atoms; in a closed system the same atoms remain, so total mass is conserved.",
   },
   {
     id: "symbol-hydrogen-easy",
@@ -1918,7 +2091,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Compounds",
     prompt: "Which statement describes a compound?",
-    options: ["Different elements chemically joined", "One type of atom only", "Substances mixed without bonding", "A single proton"],
+    options: [
+      "Different elements chemically joined",
+      "One type of atom only",
+      "Substances mixed without bonding",
+      "A single proton",
+    ],
     answer: "Different elements chemically joined",
     hint: "A compound contains more than one element joined by chemical bonds.",
     explanation: "A compound is formed from different elements chemically bonded together.",
@@ -1932,7 +2110,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     options: ["1", "11", "22", "It depends on its neutrons"],
     answer: "11",
     hint: "Atomic number equals the number of protons.",
-    explanation: "An element's atomic number is its proton count, so this atom's atomic number is 11.",
+    explanation:
+      "An element's atomic number is its proton count, so this atom's atomic number is 11.",
   },
   {
     id: "atomic-number-chlorine-medium",
@@ -1951,10 +2130,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Periodic table",
     prompt: "Two atoms have the same atomic number but different neutron counts. What are they?",
-    options: ["Different elements", "Isotopes of the same element", "Ions with the same charge", "Compounds"],
+    options: [
+      "Different elements",
+      "Isotopes of the same element",
+      "Ions with the same charge",
+      "Compounds",
+    ],
     answer: "Isotopes of the same element",
     hint: "The proton count identifies the element; neutron counts can vary.",
-    explanation: "Atoms with the same proton count but different neutron counts are isotopes of that element.",
+    explanation:
+      "Atoms with the same proton count but different neutron counts are isotopes of that element.",
   },
   {
     id: "parallel-branches-medium",
@@ -1962,10 +2147,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "physics",
     concept: "Parallel circuits",
     prompt: "What happens to the other branch of a parallel circuit if one branch opens?",
-    options: ["It can keep working", "All branches must stop", "Its voltage becomes zero always", "The battery disappears"],
+    options: [
+      "It can keep working",
+      "All branches must stop",
+      "Its voltage becomes zero always",
+      "The battery disappears",
+    ],
     answer: "It can keep working",
     hint: "Parallel branches provide separate paths for current.",
-    explanation: "The other branch has its own path, so it can continue working when one branch opens.",
+    explanation:
+      "The other branch has its own path, so it can continue working when one branch opens.",
   },
   {
     id: "resistance-series-medium",
@@ -2028,7 +2219,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Arrays",
     prompt: "In C++, what does `scores[2] = 10;` change?",
-    options: ["The third array element", "The second array element", "The array length", "Every element"],
+    options: [
+      "The third array element",
+      "The second array element",
+      "The array length",
+      "Every element",
+    ],
     answer: "The third array element",
     hint: "Array indices start at zero.",
     explanation: "Index 2 refers to the third element, so only that element is assigned 10.",
@@ -2039,7 +2235,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Conditional statements",
     prompt: "When is an `else` block executed?",
-    options: ["When the preceding if condition is false", "Before the if condition", "On every loop pass", "Only when a variable is declared"],
+    options: [
+      "When the preceding if condition is false",
+      "Before the if condition",
+      "On every loop pass",
+      "Only when a variable is declared",
+    ],
     answer: "When the preceding if condition is false",
     hint: "The else path is the alternative to a true if condition.",
     explanation: "An else block runs when its associated if condition evaluates to false.",
@@ -2072,7 +2273,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Debugging conditions",
     prompt: "What is wrong with `if (score = 10)` when the intent is to compare score to 10?",
-    options: ["It assigns 10 instead of comparing", "It compares correctly", "It declares score", "It checks whether score is negative"],
+    options: [
+      "It assigns 10 instead of comparing",
+      "It compares correctly",
+      "It declares score",
+      "It checks whether score is negative",
+    ],
     answer: "It assigns 10 instead of comparing",
     hint: "C++ uses a single equals sign for assignment.",
     explanation: "The single `=` assigns 10; use `score == 10` to compare for equality.",
@@ -2083,10 +2289,16 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Debugging conditions",
     prompt: "Which condition correctly checks that age is from 13 through 19 inclusive in C++?",
-    options: ["age >= 13 && age <= 19", "age > 13 || age < 19", "age == 13 && age == 19", "age <= 13 && age >= 19"],
+    options: [
+      "age >= 13 && age <= 19",
+      "age > 13 || age < 19",
+      "age == 13 && age == 19",
+      "age <= 13 && age >= 19",
+    ],
     answer: "age >= 13 && age <= 19",
     hint: "Both boundary checks must be true at the same time.",
-    explanation: "The range includes both endpoints, so use age >= 13 and age <= 19 joined with logical AND.",
+    explanation:
+      "The range includes both endpoints, so use age >= 13 and age <= 19 joined with logical AND.",
   },
   {
     id: "function-parameter-easy",
@@ -2094,7 +2306,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Functions",
     prompt: "What is a function parameter used for?",
-    options: ["To pass input into a function", "To end the program", "To store every array", "To repeat a loop"],
+    options: [
+      "To pass input into a function",
+      "To end the program",
+      "To store every array",
+      "To repeat a loop",
+    ],
     answer: "To pass input into a function",
     hint: "A caller can provide values that the function uses.",
     explanation: "Parameters let a function receive input values from its caller.",
@@ -2105,7 +2322,12 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "computer-science",
     concept: "Functions",
     prompt: "What does a `return` statement do in a value-returning function?",
-    options: ["Sends a result back to the caller", "Starts a loop", "Declares a parameter", "Prints every variable"],
+    options: [
+      "Sends a result back to the caller",
+      "Starts a loop",
+      "Declares a parameter",
+      "Prints every variable",
+    ],
     answer: "Sends a result back to the caller",
     hint: "The caller can use the value produced by the function.",
     explanation: "A return statement provides the function's result to the code that called it.",
@@ -2148,7 +2370,7 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 3,
     subject: "computer-science",
     concept: "Input and output",
-    prompt: "What is printed by `cout << \"Town \" << 3;`?",
+    prompt: 'What is printed by `cout << "Town " << 3;`?',
     options: ["Town 3", "3 Town", "TownTownTown", "A compile error"],
     answer: "Town 3",
     hint: "The stream outputs each part from left to right.",
@@ -2171,7 +2393,7 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 2,
     subject: "computer-science",
     concept: "Strings",
-    prompt: "How many characters are in the string `\"STEM\"`?",
+    prompt: 'How many characters are in the string `"STEM"`?',
     options: ["3", "4", "5", "6"],
     answer: "4",
     hint: "Count each character between the quotation marks.",
@@ -2182,7 +2404,7 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     level: 3,
     subject: "computer-science",
     concept: "Strings",
-    prompt: "If `first` is `\"Bright\"` and `last` is `\"Bridge\"`, what is `first + last`?",
+    prompt: 'If `first` is `"Bright"` and `last` is `"Bridge"`, what is `first + last`?',
     options: ["Bright Bridge", "BrightBridge", "BridgeBright", "Bright+last"],
     answer: "BrightBridge",
     hint: "String concatenation joins the exact contents; no space is added automatically.",
@@ -2224,7 +2446,8 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     ],
     answer: "To reuse the same instructions without rewriting them",
     hint: "Functions can be called from more than one place.",
-    explanation: "A function packages reusable instructions so the program can call them wherever needed.",
+    explanation:
+      "A function packages reusable instructions so the program can call them wherever needed.",
   },
   {
     id: "debug-condition-medium-range",
@@ -2243,21 +2466,29 @@ const QUESTION_SEEDS: QuestionSeed[] = [
     subject: "chemistry",
     concept: "Chemical bonding",
     prompt: "In ionic bonding, what happens to electrons between the atoms?",
-    options: ["They are transferred from one atom to another", "They turn into protons", "They are shared equally in every bond", "They disappear"],
+    options: [
+      "They are transferred from one atom to another",
+      "They turn into protons",
+      "They are shared equally in every bond",
+      "They disappear",
+    ],
     answer: "They are transferred from one atom to another",
     hint: "The transfer creates oppositely charged ions.",
-    explanation: "Ionic bonding forms when electrons transfer, producing positive and negative ions that attract.",
+    explanation:
+      "Ionic bonding forms when electrons transfer, producing positive and negative ions that attract.",
   },
   {
     id: "periodic-groups-medium",
     level: 2,
     subject: "chemistry",
     concept: "Periodic table",
-    prompt: "Elements in the same periodic-table group often have similar chemical properties because they have the same number of what?",
+    prompt:
+      "Elements in the same periodic-table group often have similar chemical properties because they have the same number of what?",
     options: ["Outer-shell electrons", "Neutrons", "Nuclei", "Isotopes"],
     answer: "Outer-shell electrons",
     hint: "These electrons are involved in chemical reactions and bonding.",
-    explanation: "Elements in a group generally have the same number of outer-shell electrons, leading to similar chemical behaviour.",
+    explanation:
+      "Elements in a group generally have the same number of outer-shell electrons, leading to similar chemical behaviour.",
   },
   {
     id: "symbol-calcium-hard",
@@ -2309,11 +2540,19 @@ const CHEMICAL_SYMBOL_QUESTION_IDS = new Set([
 function getStableConceptId(question: QuestionSeed): string {
   if (SUBATOMIC_PARTICLE_QUESTION_IDS.has(question.id)) return "subatomic_particles";
   if (CHEMICAL_SYMBOL_QUESTION_IDS.has(question.id)) return "chemical_symbols";
-  if (question.id.startsWith("periodic-atomic-number") || question.id.startsWith("atomic-number-")) {
+  if (
+    question.id.startsWith("periodic-atomic-number") ||
+    question.id.startsWith("atomic-number-")
+  ) {
     return "atomic_number";
   }
-  return CONCEPT_ID_OVERRIDES[`${question.subject}:${question.concept}`]
-    ?? `${question.subject.replace(/-/g, "_")}_${question.concept.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
+  return (
+    CONCEPT_ID_OVERRIDES[`${question.subject}:${question.concept}`] ??
+    `${question.subject.replace(/-/g, "_")}_${question.concept
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "")}`
+  );
 }
 
 const QUESTION_CONCEPT_IDS = new Map(
@@ -2329,8 +2568,7 @@ export const QUESTIONS: PhysicsQuestion[] = QUESTION_SEEDS.map((question) => ({
         prerequisiteConceptIds: question.prerequisiteConcepts.flatMap((prerequisite) => {
           const prerequisiteQuestion = QUESTION_SEEDS.find(
             (candidate) =>
-              candidate.subject === question.subject &&
-              candidate.concept === prerequisite,
+              candidate.subject === question.subject && candidate.concept === prerequisite,
           );
           const prerequisiteId = prerequisiteQuestion
             ? QUESTION_CONCEPT_IDS.get(prerequisiteQuestion.id)
@@ -2420,11 +2658,7 @@ function updateConceptStats(
       consecutiveCorrect: 0,
       consecutiveIncorrect: incorrectStreak,
       difficultyStats,
-      mastery: calculateConceptMastery(
-        current.correct,
-        current.incorrect + 1,
-        recentPerformance,
-      ),
+      mastery: calculateConceptMastery(current.correct, current.incorrect + 1, recentPerformance),
       difficulty: clampDifficulty(current.difficulty - 1),
       mastered: false,
       remedialAttempts: current.remedialAttempts + (options.remedial ? 1 : 0),
@@ -2433,13 +2667,10 @@ function updateConceptStats(
       lastQuestionLevel: question.level,
     };
   } else {
-    const correctStreak = question.level === current.difficulty
-      ? current.consecutiveCorrect + 1
-      : 0;
+    const correctStreak =
+      question.level === current.difficulty ? current.consecutiveCorrect + 1 : 0;
     const shouldAdvance = question.level === current.difficulty && correctStreak >= 2;
-    const difficulty = shouldAdvance
-      ? clampDifficulty(current.difficulty + 1)
-      : current.difficulty;
+    const difficulty = shouldAdvance ? clampDifficulty(current.difficulty + 1) : current.difficulty;
     nextConcept = {
       ...current,
       questionAttempts,
@@ -2449,19 +2680,11 @@ function updateConceptStats(
       consecutiveCorrect: shouldAdvance ? 0 : correctStreak,
       consecutiveIncorrect: 0,
       difficultyStats,
-      mastery: calculateConceptMastery(
-        current.correct + 1,
-        current.incorrect,
-        recentPerformance,
-      ),
+      mastery: calculateConceptMastery(current.correct + 1, current.incorrect, recentPerformance),
       difficulty,
       mastered:
         current.correct + 1 >= 4 &&
-        calculateConceptMastery(
-          current.correct + 1,
-          current.incorrect,
-          recentPerformance,
-        ) >= 80,
+        calculateConceptMastery(current.correct + 1, current.incorrect, recentPerformance) >= 80,
       remedialAttempts: current.remedialAttempts + (options.remedial ? 1 : 0),
       needsRemedial: false,
       lastQuestionId: question.id,
@@ -2480,13 +2703,18 @@ function resolveWeakestSubject(progress: GameProgress): Subject {
   return ranked[0] ?? "physics";
 }
 
-export function getTownBuildingState(progress: GameProgress, buildingId: BuildingId): BuildingStatus {
+export function getTownBuildingState(
+  progress: GameProgress,
+  buildingId: BuildingId,
+): BuildingStatus {
   const state = progress.townBuildings[buildingId];
   if (state?.completed) return "completed";
 
   const definition = BUILDING_DEFINITIONS[buildingId];
   if (buildingId === "power-station") {
-    return progress.rewardEvents.includes("mission-complete:power-station") ? "completed" : "available";
+    return progress.rewardEvents.includes("mission-complete:power-station")
+      ? "completed"
+      : "available";
   }
 
   if (buildingId === "workshop" && progress.builtWorkshop) return "completed";
@@ -2496,9 +2724,13 @@ export function getTownBuildingState(progress: GameProgress, buildingId: Buildin
     progress.xp >= (definition.requirements.xp ?? 0) &&
     progress.materials >= (definition.requirements.materials ?? 0) &&
     progress.repair >= (definition.requirements.repair ?? 0) &&
-    (definition.requirements.buildingIds?.every((item) => getTownBuildingState(progress, item) === "completed") ?? true) &&
+    (definition.requirements.buildingIds?.every(
+      (item) => getTownBuildingState(progress, item) === "completed",
+    ) ??
+      true) &&
     (definition.requirements.subject
-      ? progress.subjectStats[definition.requirements.subject].mastery >= (definition.requirements.mastery ?? 0)
+      ? progress.subjectStats[definition.requirements.subject].mastery >=
+        (definition.requirements.mastery ?? 0)
       : true) &&
     (definition.requirements.rewardEvent
       ? progress.rewardEvents.includes(definition.requirements.rewardEvent)
@@ -2521,9 +2753,13 @@ export type QuestionSelection = {
 };
 
 function getLastQuestionForSubject(progress: GameProgress, subject: Subject): string | undefined {
-  return [...progress.answered].reverse().find(
-    (id) => QUESTIONS.some((question) => question.id === id && question.subject === subject),
-  );
+  return [...progress.answered]
+    .reverse()
+    .find(
+      (id) =>
+        QUESTIONS.some((question) => question.id === id && question.subject === subject) ||
+        id.startsWith(`adaptive-${subject}-`),
+    );
 }
 
 function getUnseenQuestionSelection(
@@ -2547,7 +2783,9 @@ function getUnseenQuestionSelection(
     const targetStats = subjectStats.concepts[targetConceptId];
     const targetQuestions = unseen.filter((question) => question.conceptId === targetConceptId);
     if (targetStats?.needsRemedial) {
-      const failedQuestion = QUESTIONS.find((question) => question.id === targetStats.lastQuestionId);
+      const failedQuestion = QUESTIONS.find(
+        (question) => question.id === targetStats.lastQuestionId,
+      );
       const easierQuestion = targetQuestions
         .filter((question) => question.level < targetStats.lastQuestionLevel)
         .sort((left, right) => right.level - left.level || left.id.localeCompare(right.id))[0];
@@ -2555,7 +2793,9 @@ function getUnseenQuestionSelection(
 
       if (targetStats.consecutiveIncorrect >= 2) {
         const prerequisite = unseen
-          .filter((question) => failedQuestion?.prerequisiteConceptIds?.includes(question.conceptId))
+          .filter((question) =>
+            failedQuestion?.prerequisiteConceptIds?.includes(question.conceptId),
+          )
           .sort((left, right) => left.level - right.level || left.id.localeCompare(right.id))[0];
         if (prerequisite) return { question: prerequisite, mode: "remedial" };
       }
@@ -2574,9 +2814,10 @@ function getUnseenQuestionSelection(
     const difficulty = targetStats?.difficulty ?? 1;
     const targetQuestion = targetQuestions
       .filter((question) => question.level <= difficulty)
-      .sort((left, right) =>
-        Math.abs(left.level - difficulty) - Math.abs(right.level - difficulty) ||
-        left.id.localeCompare(right.id),
+      .sort(
+        (left, right) =>
+          Math.abs(left.level - difficulty) - Math.abs(right.level - difficulty) ||
+          left.id.localeCompare(right.id),
       )[0];
     return targetQuestion ? { question: targetQuestion, mode: "new" } : null;
   }
@@ -2600,9 +2841,7 @@ function getUnseenQuestionSelection(
 
     if (stats.consecutiveIncorrect >= 2 || sameConcept.length === 0) {
       const prerequisites = unseen
-        .filter((question) =>
-          failedQuestion?.prerequisiteConceptIds?.includes(question.conceptId),
-        )
+        .filter((question) => failedQuestion?.prerequisiteConceptIds?.includes(question.conceptId))
         .sort((left, right) => left.level - right.level);
       if (prerequisites[0]) return { question: prerequisites[0], mode: "remedial" };
     }
@@ -2621,7 +2860,9 @@ function getUnseenQuestionSelection(
   }
 
   const lastQuestion = [...progress.answered].reverse().flatMap((id) => {
-    const question = QUESTIONS.find((candidate) => candidate.id === id && candidate.subject === subject);
+    const question = QUESTIONS.find(
+      (candidate) => candidate.id === id && candidate.subject === subject,
+    );
     return question ? [question] : [];
   })[0];
   const focusedConceptId = lastQuestion?.conceptId;
@@ -2629,30 +2870,30 @@ function getUnseenQuestionSelection(
 
   if (focusedConceptId && focusedStats) {
     const focusedQuestion = unseen
-      .filter((question) =>
-        question.conceptId === focusedConceptId &&
-        question.level <= focusedStats.difficulty,
+      .filter(
+        (question) =>
+          question.conceptId === focusedConceptId && question.level <= focusedStats.difficulty,
       )
-      .sort((left, right) =>
-        Math.abs(left.level - focusedStats.difficulty) - Math.abs(right.level - focusedStats.difficulty),
+      .sort(
+        (left, right) =>
+          Math.abs(left.level - focusedStats.difficulty) -
+          Math.abs(right.level - focusedStats.difficulty),
       )[0];
     if (focusedQuestion) return { question: focusedQuestion, mode: "new" };
   }
 
   if (focusedConceptId && focusedStats?.mastered) {
     const relatedQuestions = unseen
-      .filter((question) =>
-        question.prerequisiteConceptIds?.includes(focusedConceptId),
-      )
+      .filter((question) => question.prerequisiteConceptIds?.includes(focusedConceptId))
       .sort((left, right) => left.level - right.level);
     if (relatedQuestions[0]) return { question: relatedQuestions[0], mode: "new" };
   }
 
-  const selectable = unseen.filter((question) =>
-    question.level <= (subjectStats.concepts[question.conceptId]?.difficulty ?? 1),
+  const selectable = unseen.filter(
+    (question) => question.level <= (subjectStats.concepts[question.conceptId]?.difficulty ?? 1),
   );
-  const sorted = [...selectable].sort((left, right) =>
-    left.level - right.level || left.id.localeCompare(right.id),
+  const sorted = [...selectable].sort(
+    (left, right) => left.level - right.level || left.id.localeCompare(right.id),
   );
   return sorted[0] ? { question: sorted[0], mode: "new" } : null;
 }
@@ -2702,7 +2943,10 @@ export function getQuestionForRetry(
   return missed.find((question) => question.id !== previousQuestionId) ?? missed[0] ?? null;
 }
 
-export function recordQuestionHint(progress: GameProgress, question: PhysicsQuestion): GameProgress {
+export function recordQuestionHint(
+  progress: GameProgress,
+  question: PhysicsQuestion,
+): GameProgress {
   const subjectStats = progress.subjectStats[question.subject];
   const current = subjectStats.concepts[question.conceptId] ?? createConceptStats();
   const concepts = {
@@ -2719,7 +2963,15 @@ export function recordQuestionHint(progress: GameProgress, question: PhysicsQues
 }
 
 export const SUBJECT_QUIZ_QUESTION_COUNT = 3;
+export const CHEMISTRY_QUIZ_QUESTION_COUNT = 10;
+export const CODING_QUIZ_QUESTION_COUNT = 10;
 export const MATHS_QUIZ_QUESTION_COUNT = SUBJECT_QUIZ_QUESTION_COUNT;
+
+export function getSubjectQuizQuestionCount(subject: Subject): number {
+  if (subject === "chemistry") return CHEMISTRY_QUIZ_QUESTION_COUNT;
+  if (subject === "computer-science") return CODING_QUIZ_QUESTION_COUNT;
+  return SUBJECT_QUIZ_QUESTION_COUNT;
+}
 export const SUBJECT_QUIZ_COMPLETION_REWARD = { coins: 35, xp: 40, materials: 2 } as const;
 export const MATHS_QUIZ_COMPLETION_REWARD = SUBJECT_QUIZ_COMPLETION_REWARD;
 
@@ -2732,7 +2984,11 @@ export function getCompletedSubjectQuestionCount(progress: GameProgress, subject
     progress.rewardEvents
       .filter((event) => event.startsWith("reward:"))
       .map((event) => event.slice("reward:".length))
-      .filter((id) => QUESTIONS.some((question) => question.id === id && question.subject === subject)),
+      .filter(
+        (id) =>
+          QUESTIONS.some((question) => question.id === id && question.subject === subject) ||
+          id.startsWith(`adaptive-${subject}-`),
+      ),
   ).size;
 }
 
@@ -2741,7 +2997,8 @@ export function completeSubjectQuiz(progress: GameProgress, subject: Subject): G
   if (!completionEvent) return progress;
   if (progress.rewardEvents.includes(completionEvent)) return progress;
 
-  if (getCompletedSubjectQuestionCount(progress, subject) < SUBJECT_QUIZ_QUESTION_COUNT) return progress;
+  if (getCompletedSubjectQuestionCount(progress, subject) < getSubjectQuizQuestionCount(subject))
+    return progress;
 
   const totalXp = progress.xp + SUBJECT_QUIZ_COMPLETION_REWARD.xp;
   return {
@@ -2771,12 +3028,10 @@ export function answerQuestion(
   const isRetry = options.retry === true || progress.answered.includes(question.id);
   const nextSubjectStats = {
     ...progress.subjectStats,
-    [subject]: updateConceptStats(
-      progress.subjectStats[subject],
-      question,
-      correct,
-      { retry: isRetry, remedial: options.remedial === true },
-    ),
+    [subject]: updateConceptStats(progress.subjectStats[subject], question, correct, {
+      retry: isRetry,
+      remedial: options.remedial === true,
+    }),
   };
 
   if (!correct) {
@@ -2802,8 +3057,14 @@ export function answerQuestion(
     ...progress,
     coins: progress.coins + (alreadyRewarded ? 0 : 25),
     xp: totalXp,
-    wire: progress.wire + (alreadyRewarded && awardsPhysicsMaterials ? 0 : awardsPhysicsMaterials ? 1 : 0),
-    repair: Math.min(100, progress.repair + (alreadyRewarded && awardsPhysicsMaterials ? 0 : awardsPhysicsMaterials ? 25 : 0)),
+    wire:
+      progress.wire +
+      (alreadyRewarded && awardsPhysicsMaterials ? 0 : awardsPhysicsMaterials ? 1 : 0),
+    repair: Math.min(
+      100,
+      progress.repair +
+        (alreadyRewarded && awardsPhysicsMaterials ? 0 : awardsPhysicsMaterials ? 25 : 0),
+    ),
     level: Math.max(nextLevel, Math.floor(totalXp / 100) + 1),
     streak: nextStreak,
     materials: progress.materials + (alreadyRewarded ? 0 : 1),
@@ -2842,7 +3103,10 @@ export function repairPowerStation(progress: GameProgress): GameProgress | null 
   };
 }
 
-export function purchaseBuilding(progress: GameProgress, buildingId: BuildingId): GameProgress | null {
+export function purchaseBuilding(
+  progress: GameProgress,
+  buildingId: BuildingId,
+): GameProgress | null {
   const definition = BUILDING_DEFINITIONS[buildingId];
   const status = getTownBuildingState(progress, buildingId);
 
@@ -2855,10 +3119,7 @@ export function purchaseBuilding(progress: GameProgress, buildingId: BuildingId)
     coins: progress.coins - definition.cost,
     materials: progress.materials - definition.materials,
     xp: progress.xp + definition.reward.xp,
-    level: Math.max(
-      progress.level,
-      Math.floor((progress.xp + definition.reward.xp) / 100) + 1,
-    ),
+    level: Math.max(progress.level, Math.floor((progress.xp + definition.reward.xp) / 100) + 1),
     plotsUnlocked: progress.plotsUnlocked + 1,
     townBuildings: {
       ...progress.townBuildings,

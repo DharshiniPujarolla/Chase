@@ -6,6 +6,7 @@ import {
   completeMathsQuiz,
   completeSubjectQuiz,
   getCompletedSubjectQuestionCount,
+  getSubjectQuizQuestionCount,
   getNextQuestion,
   getNextQuestionSelection,
   getNextUnseenQuestion,
@@ -21,6 +22,14 @@ import {
   restoreGameProgress,
   WORKSHOP_COST,
 } from "@/lib/chase-game";
+
+describe("subject quiz question targets", () => {
+  it("keeps Maths at three and sets Chemistry and Coding to ten", () => {
+    expect(getSubjectQuizQuestionCount("mathematics")).toBe(3);
+    expect(getSubjectQuizQuestionCount("chemistry")).toBe(10);
+    expect(getSubjectQuizQuestionCount("computer-science")).toBe(10);
+  });
+});
 
 describe("CHASE town-building rewards", () => {
   it("awards 25 coins, 20 XP, one wire, and 25 repair for a correct answer", () => {
@@ -41,6 +50,25 @@ describe("CHASE town-building rewards", () => {
     expect(result.progress.coins).toBe(INITIAL_PROGRESS.coins);
     expect(result.progress.repair).toBe(0);
     expect(result.progress.misses).toBe(1);
+  });
+
+  it("counts AI-generated adaptive quiz answers toward the fixed challenge total", () => {
+    const generatedQuestion = {
+      id: "adaptive-mathematics-test-1",
+      level: 1,
+      difficulty: "easy" as const,
+      subject: "mathematics" as const,
+      conceptId: "linear-equations",
+      concept: "Linear equations",
+      prompt: "Solve 2x + 2 = 8.",
+      options: ["x = 2", "x = 3", "x = 4", "x = 5"],
+      answer: "x = 3",
+      hint: "Undo addition before division.",
+      explanation: "2x = 6, so x = 3.",
+    };
+    const result = answerQuestion(INITIAL_PROGRESS, generatedQuestion, generatedQuestion.answer);
+
+    expect(getCompletedSubjectQuestionCount(result.progress, "mathematics")).toBe(1);
   });
 
   it("spends 50 coins exactly once to build the workshop", () => {
@@ -84,9 +112,16 @@ describe("CHASE saved progress restoration", () => {
     expect(restored?.builtWorkshop).toBe(true);
     expect(restored?.rewardEvents).toContain("reward:current");
     expect(getNextQuestion(restored!, "physics")).toBeDefined();
-    expect(getVisibleTownBuildings(restored!).every((building) => typeof building.status === "string")).toBe(true);
-    expect(getVisibleTownBuildings(restored!).find((building) => building.id === "workshop")?.status).toBe("completed");
-    expect(getVisibleTownBuildings(restored!).find((building) => building.id === "power-station")?.status).toBe("completed");
+    expect(
+      getVisibleTownBuildings(restored!).every((building) => typeof building.status === "string"),
+    ).toBe(true);
+    expect(
+      getVisibleTownBuildings(restored!).find((building) => building.id === "workshop")?.status,
+    ).toBe("completed");
+    expect(
+      getVisibleTownBuildings(restored!).find((building) => building.id === "power-station")
+        ?.status,
+    ).toBe("completed");
   });
 
   it("rejects malformed saves instead of treating them as a valid progress object", () => {
@@ -153,10 +188,18 @@ describe("CHASE subject missions", () => {
   it("provides beginner, intermediate, and advanced questions with concept-specific hints", () => {
     expect(new Set(mathsQuestions.map((question) => question.level))).toEqual(new Set([1, 2, 3]));
     expect(mathsQuestions.length).toBeGreaterThanOrEqual(9);
-    expect(mathsQuestions.every((question) => question.concept.length > 0 && question.hint.length > 0)).toBe(true);
-    expect(mathsQuestions.filter((question) => question.level === 1).length).toBeGreaterThanOrEqual(3);
-    expect(mathsQuestions.filter((question) => question.level === 2).length).toBeGreaterThanOrEqual(3);
-    expect(mathsQuestions.filter((question) => question.level === 3).length).toBeGreaterThanOrEqual(3);
+    expect(
+      mathsQuestions.every((question) => question.concept.length > 0 && question.hint.length > 0),
+    ).toBe(true);
+    expect(mathsQuestions.filter((question) => question.level === 1).length).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(mathsQuestions.filter((question) => question.level === 2).length).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(mathsQuestions.filter((question) => question.level === 3).length).toBeGreaterThanOrEqual(
+      3,
+    );
   });
 
   it("retries a missed question without rewards and advances to a different question", () => {
@@ -192,12 +235,18 @@ describe("CHASE subject missions", () => {
     const completed = completeMathsQuiz(rewardedProgress);
     const repeatedCompletion = completeMathsQuiz(completed);
 
-    expect(completed.coins).toBe(INITIAL_PROGRESS.coins + 25 * MATHS_QUIZ_QUESTION_COUNT + MATHS_QUIZ_COMPLETION_REWARD.coins);
+    expect(completed.coins).toBe(
+      INITIAL_PROGRESS.coins + 25 * MATHS_QUIZ_QUESTION_COUNT + MATHS_QUIZ_COMPLETION_REWARD.coins,
+    );
     expect(completed.xp).toBe(20 * MATHS_QUIZ_QUESTION_COUNT + MATHS_QUIZ_COMPLETION_REWARD.xp);
-    expect(completed.materials).toBe(MATHS_QUIZ_QUESTION_COUNT + MATHS_QUIZ_COMPLETION_REWARD.materials);
+    expect(completed.materials).toBe(
+      MATHS_QUIZ_QUESTION_COUNT + MATHS_QUIZ_COMPLETION_REWARD.materials,
+    );
     expect(completed.rewardEvents).toContain("quiz-complete:mathematics");
     expect(repeatedCompletion).toEqual(completed);
-    expect(getVisibleTownBuildings(completed).find((building) => building.id === "research-lab")?.status).toBe("available");
+    expect(
+      getVisibleTownBuildings(completed).find((building) => building.id === "research-lab")?.status,
+    ).toBe("available");
 
     const purchased = purchaseBuilding(completed, "research-lab");
     expect(purchased?.coins).toBe(completed.coins - 80);
@@ -221,8 +270,10 @@ describe("CHASE subject missions", () => {
       },
     };
 
-    expect(getVisibleTownBuildings(partialProgress).find((building) => building.id === "research-lab")?.status)
-      .toBe("locked");
+    expect(
+      getVisibleTownBuildings(partialProgress).find((building) => building.id === "research-lab")
+        ?.status,
+    ).toBe("locked");
     expect(purchaseBuilding(partialProgress, "research-lab")).toBeNull();
   });
 
@@ -233,20 +284,31 @@ describe("CHASE subject missions", () => {
       const questions = QUESTIONS.filter((question) => question.subject === subject);
       expect(questions.length).toBeGreaterThanOrEqual(9);
       expect(new Set(questions.map((question) => question.level))).toEqual(new Set([1, 2, 3]));
-      expect(questions.every((question) => question.concept && question.hint && question.explanation)).toBe(true);
+      expect(
+        questions.every((question) => question.concept && question.hint && question.explanation),
+      ).toBe(true);
       for (const level of [1, 2, 3]) {
-        expect(questions.filter((question) => question.level === level).length).toBeGreaterThanOrEqual(3);
+        expect(
+          questions.filter((question) => question.level === level).length,
+        ).toBeGreaterThanOrEqual(3);
       }
     }
 
     const questionLevels = (subject: "chemistry" | "computer-science", concept: string) => {
       return new Set(
-        QUESTIONS
-          .filter((question) => question.subject === subject && question.concept === concept)
-          .map((question) => question.level),
+        QUESTIONS.filter(
+          (question) => question.subject === subject && question.concept === concept,
+        ).map((question) => question.level),
       );
     };
-    for (const concept of ["Atoms", "Periodic table", "Chemical reactions", "Compounds", "Chemical bonding", "Balancing equations"]) {
+    for (const concept of [
+      "Atoms",
+      "Periodic table",
+      "Chemical reactions",
+      "Compounds",
+      "Chemical bonding",
+      "Balancing equations",
+    ]) {
       expect(questionLevels("chemistry", concept)).toEqual(new Set([1, 2, 3]));
     }
     for (const concept of ["Variables and data types", "Input and output", "Loops", "Arrays"]) {
@@ -276,8 +338,12 @@ describe("CHASE subject missions", () => {
     expect(repeated.reward).toBe(0);
     expect(repeated.progress.coins).toBe(corrected.progress.coins);
     expect(repeated.progress.subjectStats.chemistry.mastery).toBe(23);
-    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.correct).toBe(0);
-    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.retryAttempts).toBe(2);
+    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.correct).toBe(
+      0,
+    );
+    expect(
+      repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.retryAttempts,
+    ).toBe(2);
   });
 
   it("starts new concepts at easy and chooses the next question from the shared adaptive selector", () => {
@@ -286,7 +352,11 @@ describe("CHASE subject missions", () => {
     expect(first?.question.concept).toBe("Ohm's law");
     expect(first?.mode).toBe("new");
 
-    const answered = answerQuestion(INITIAL_PROGRESS, first!.question, first!.question.answer).progress;
+    const answered = answerQuestion(
+      INITIAL_PROGRESS,
+      first!.question,
+      first!.question.answer,
+    ).progress;
     const next = getNextQuestionSelection(answered, "physics", first!.question.id);
     expect(next?.question.concept).toBe(first?.question.concept);
     expect(next?.question.level).toBe(1);
@@ -296,7 +366,11 @@ describe("CHASE subject missions", () => {
   it("uses stable concept IDs and keeps Chemistry symbol knowledge separate from particle-charge mastery", () => {
     const symbolQuestion = QUESTIONS.find((question) => question.id === "periodic-symbol-oxygen")!;
     const particleQuestion = QUESTIONS.find((question) => question.id === "atom-layout")!;
-    const answered = answerQuestion(INITIAL_PROGRESS, symbolQuestion, symbolQuestion.answer).progress;
+    const answered = answerQuestion(
+      INITIAL_PROGRESS,
+      symbolQuestion,
+      symbolQuestion.answer,
+    ).progress;
 
     expect(symbolQuestion.conceptId).toBe("chemical_symbols");
     expect(particleQuestion.conceptId).toBe("subatomic_particles");
@@ -312,11 +386,7 @@ describe("CHASE subject missions", () => {
       particleQuestion,
       particleQuestion.options.find((option) => option !== particleQuestion.answer)!,
     );
-    const remedial = getNextQuestionSelection(
-      missed.progress,
-      "chemistry",
-      particleQuestion.id,
-    );
+    const remedial = getNextQuestionSelection(missed.progress, "chemistry", particleQuestion.id);
 
     expect(remedial?.mode).toBe("remedial");
     expect(remedial?.question.conceptId).toBe("subatomic_particles");
@@ -335,8 +405,12 @@ describe("CHASE subject missions", () => {
   });
 
   it("uses a related prerequisite after repeated Algebra errors instead of jumping to another Maths topic", () => {
-    const difficultQuestion = QUESTIONS.find((question) => question.id === "equation-medium-brackets")!;
-    const wrongOption = difficultQuestion.options.find((option) => option !== difficultQuestion.answer)!;
+    const difficultQuestion = QUESTIONS.find(
+      (question) => question.id === "equation-medium-brackets",
+    )!;
+    const wrongOption = difficultQuestion.options.find(
+      (option) => option !== difficultQuestion.answer,
+    )!;
     const firstMiss = answerQuestion(INITIAL_PROGRESS, difficultQuestion, wrongOption);
     const easier = getNextQuestionSelection(
       firstMiss.progress,
@@ -380,8 +454,9 @@ describe("CHASE subject missions", () => {
       );
       for (const prerequisite of question.prerequisiteConceptIds ?? []) {
         expect(
-          QUESTIONS.some((candidate) =>
-            candidate.subject === question.subject && candidate.conceptId === prerequisite,
+          QUESTIONS.some(
+            (candidate) =>
+              candidate.subject === question.subject && candidate.conceptId === prerequisite,
           ),
         ).toBe(true);
       }
@@ -406,12 +481,10 @@ describe("CHASE subject missions", () => {
       first!.question,
       first!.question.answer,
     ).progress;
-    const next = getNextQuestionSelection(
-      afterFirst,
-      "physics",
+    const next = getNextQuestionSelection(afterFirst, "physics", first!.question.id, [
       first!.question.id,
-      [first!.question.id, "ohms-law-easy-current"],
-    );
+      "ohms-law-easy-current",
+    ]);
 
     expect(next?.question.id).not.toBe(first?.question.id);
     expect(next?.question.id).not.toBe("ohms-law-easy-current");
@@ -426,9 +499,9 @@ describe("CHASE subject missions", () => {
     ] as const;
 
     for (const [subject, concept] of ladders) {
-      const otherQuestions = QUESTIONS
-        .filter((question) => question.subject === subject && question.concept !== concept)
-        .map((question) => question.id);
+      const otherQuestions = QUESTIONS.filter(
+        (question) => question.subject === subject && question.concept !== concept,
+      ).map((question) => question.id);
       let progress = { ...INITIAL_PROGRESS, answered: otherQuestions };
 
       for (const expectedLevel of [1, 1, 2, 2, 3]) {
@@ -447,9 +520,9 @@ describe("CHASE subject missions", () => {
 
   it("lowers concept difficulty after an error and selects a different easier remedial question", () => {
     const subject = "chemistry";
-    const targetQuestions = QUESTIONS
-      .filter((question) => question.subject === subject && question.concept !== "Atoms")
-      .map((question) => question.id);
+    const targetQuestions = QUESTIONS.filter(
+      (question) => question.subject === subject && question.concept !== "Atoms",
+    ).map((question) => question.id);
     let progress = { ...INITIAL_PROGRESS, answered: targetQuestions };
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -464,8 +537,12 @@ describe("CHASE subject missions", () => {
       difficultQuestion,
       difficultQuestion.options.find((option) => option !== difficultQuestion.answer)!,
     );
-    expect(missed.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.difficulty).toBe(1);
-    expect(missed.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.needsRemedial).toBe(true);
+    expect(missed.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.difficulty).toBe(
+      1,
+    );
+    expect(
+      missed.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.needsRemedial,
+    ).toBe(true);
 
     const remedial = getNextQuestionSelection(missed.progress, subject, difficultQuestion.id);
     expect(remedial?.mode).toBe("remedial");
@@ -495,27 +572,31 @@ describe("CHASE subject missions", () => {
 
   it("recovers from repeated mistakes with different remedial questions, then advances again", () => {
     const subject = "physics";
-    const otherQuestions = QUESTIONS
-      .filter((question) => question.subject === subject && question.concept !== "Ohm's law")
-      .map((question) => question.id);
+    const otherQuestions = QUESTIONS.filter(
+      (question) => question.subject === subject && question.concept !== "Ohm's law",
+    ).map((question) => question.id);
     let progress = { ...INITIAL_PROGRESS, answered: otherQuestions };
 
     for (let failure = 0; failure < 2; failure += 1) {
       const selection = getNextQuestionSelection(progress, subject);
       expect(selection?.question.level).toBe(1);
-      progress = answerQuestion(
-        progress,
-        selection!.question,
-        selection!.question.options[0]!,
-        { remedial: selection!.mode === "remedial" },
-      ).progress;
-      expect(getNextQuestionSelection(progress, subject, selection!.question.id)?.mode).toBe("remedial");
+      progress = answerQuestion(progress, selection!.question, selection!.question.options[0]!, {
+        remedial: selection!.mode === "remedial",
+      }).progress;
+      expect(getNextQuestionSelection(progress, subject, selection!.question.id)?.mode).toBe(
+        "remedial",
+      );
     }
 
     const recoveryQuestion = getNextQuestionSelection(progress, subject)!;
-    progress = answerQuestion(progress, recoveryQuestion.question, recoveryQuestion.question.answer, {
-      remedial: true,
-    }).progress;
+    progress = answerQuestion(
+      progress,
+      recoveryQuestion.question,
+      recoveryQuestion.question.answer,
+      {
+        remedial: true,
+      },
+    ).progress;
     const secondRecoveryQuestion = getNextQuestionSelection(progress, subject)!;
     progress = answerQuestion(
       progress,
@@ -542,7 +623,11 @@ describe("CHASE subject missions", () => {
       const selection = getNextQuestionSelection(progress, subject, previousQuestionId);
       if (!selection) break;
       expect(selection.question.id).not.toBe(previousQuestionId);
-      progress = answerQuestion(progress, selection.question, selection.question.options[0]!).progress;
+      progress = answerQuestion(
+        progress,
+        selection.question,
+        selection.question.options[0]!,
+      ).progress;
       previousQuestionId = selection.question.id;
     }
     progress = { ...progress, answered: subjectQuestions.map((question) => question.id) };
@@ -555,27 +640,49 @@ describe("CHASE subject missions", () => {
   it("does not treat retries or hints as clean mastery evidence or pay a question twice", () => {
     const question = QUESTIONS.find((item) => item.id === "atom-layout")!;
     const missed = answerQuestion(INITIAL_PROGRESS, question, question.options[0]!);
-    const masteryAfterMiss = missed.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.mastery;
+    const masteryAfterMiss =
+      missed.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.mastery;
     const withHint = recordQuestionHint(missed.progress, question);
     const retried = answerQuestion(withHint, question, question.answer, { retry: true });
     const repeated = answerQuestion(retried.progress, question, question.answer, { retry: true });
 
     expect(withHint.subjectStats.chemistry.concepts["subatomic_particles"]?.hints).toBe(1);
-    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.attempts).toBe(1);
-    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.correct).toBe(0);
-    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.mastery).toBe(masteryAfterMiss);
-    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.retryAttempts).toBe(1);
-    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts[question.id]).toBe(2);
+    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.attempts).toBe(
+      1,
+    );
+    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.correct).toBe(
+      0,
+    );
+    expect(retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.mastery).toBe(
+      masteryAfterMiss,
+    );
+    expect(
+      retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.retryAttempts,
+    ).toBe(1);
+    expect(
+      retried.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts[
+        question.id
+      ],
+    ).toBe(2);
     expect(retried.reward).toBe(25);
     expect(repeated.reward).toBe(0);
     expect(repeated.progress.coins).toBe(retried.progress.coins);
     expect(repeated.progress.xp).toBe(retried.progress.xp);
     expect(repeated.progress.materials).toBe(retried.progress.materials);
-    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.correct).toBe(0);
-    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.attempts).toBe(1);
-    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts[question.id]).toBe(3);
-    expect(completeSubjectQuiz(repeated.progress, "chemistry").rewardEvents)
-      .not.toContain("quiz-complete:chemistry");
+    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.correct).toBe(
+      0,
+    );
+    expect(repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.attempts).toBe(
+      1,
+    );
+    expect(
+      repeated.progress.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts[
+        question.id
+      ],
+    ).toBe(3);
+    expect(completeSubjectQuiz(repeated.progress, "chemistry").rewardEvents).not.toContain(
+      "quiz-complete:chemistry",
+    );
   });
 
   it("preserves per-question attempt counts and safely defaults them for older saves", () => {
@@ -583,7 +690,9 @@ describe("CHASE subject missions", () => {
     const attempted = answerQuestion(INITIAL_PROGRESS, question, question.options[0]!).progress;
     const restored = restoreGameProgress(attempted);
     expect(
-      restored?.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts[question.id],
+      restored?.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts[
+        question.id
+      ],
     ).toBe(1);
 
     const olderSave = {
@@ -602,7 +711,9 @@ describe("CHASE subject missions", () => {
       },
     };
     const migrated = restoreGameProgress(olderSave);
-    expect(migrated?.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts).toEqual({});
+    expect(
+      migrated?.subjectStats.chemistry.concepts["subatomic_particles"]?.questionAttempts,
+    ).toEqual({});
     expect(migrated?.subjectStats.chemistry.concepts["subatomic_particles"]?.attempts).toBe(1);
   });
 
@@ -632,15 +743,19 @@ describe("CHASE subject missions", () => {
       expect(conceptStats.mastery).toBeGreaterThanOrEqual(0);
     }
     const subject = progress.subjectStats.physics;
-    const evidence = subject.concepts["ohms_law"]!.correct + subject.concepts["ohms_law"]!.incorrect;
+    const evidence =
+      subject.concepts["ohms_law"]!.correct + subject.concepts["ohms_law"]!.incorrect;
     expect(subject.mastery).toBe(subject.concepts["ohms_law"]!.mastery);
     expect(evidence).toBe(subject.attempts);
   });
 
   it("keeps chemistry and coding quiz completion and building unlocks independent", () => {
-    const answerChallenge = (starting: typeof INITIAL_PROGRESS, subject: "chemistry" | "computer-science") => {
+    const answerChallenge = (
+      starting: typeof INITIAL_PROGRESS,
+      subject: "chemistry" | "computer-science",
+    ) => {
       let next = starting;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      for (let attempt = 0; attempt < getSubjectQuizQuestionCount(subject); attempt += 1) {
         const question = getNextUnseenQuestion(next, subject);
         expect(question).not.toBeNull();
         next = answerQuestion(next, question!, question!.answer).progress;
@@ -660,7 +775,7 @@ describe("CHASE subject missions", () => {
     })();
     const mathsProgress = (() => {
       let next = physicsProgress;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      for (let attempt = 0; attempt < getSubjectQuizQuestionCount("mathematics"); attempt += 1) {
         const question = getNextUnseenQuestion(next, "mathematics")!;
         next = answerQuestion(next, question, question.answer).progress;
         next = completeMathsQuiz(next);
@@ -668,13 +783,23 @@ describe("CHASE subject missions", () => {
       return next;
     })();
     const withResearchLab = purchaseBuilding(mathsProgress, "research-lab")!;
-    expect(getVisibleTownBuildings(withResearchLab).find((building) => building.id === "chemical-lab")?.status).toBe("locked");
+    expect(
+      getVisibleTownBuildings(withResearchLab).find((building) => building.id === "chemical-lab")
+        ?.status,
+    ).toBe("locked");
 
     const chemistryComplete = answerChallenge(withResearchLab, "chemistry");
     expect(chemistryComplete.rewardEvents).toContain("quiz-complete:chemistry");
     expect(getCompletedSubjectQuestionCount(chemistryComplete, "chemistry")).toBe(3);
-    expect(getVisibleTownBuildings(chemistryComplete).find((building) => building.id === "chemical-lab")?.status).toBe("available");
-    expect(getVisibleTownBuildings(chemistryComplete).find((building) => building.id === "coding-workshop")?.status).toBe("locked");
+    expect(
+      getVisibleTownBuildings(chemistryComplete).find((building) => building.id === "chemical-lab")
+        ?.status,
+    ).toBe("available");
+    expect(
+      getVisibleTownBuildings(chemistryComplete).find(
+        (building) => building.id === "coding-workshop",
+      )?.status,
+    ).toBe("locked");
     expect(completeSubjectQuiz(chemistryComplete, "chemistry")).toEqual(chemistryComplete);
 
     const withChemicalLab = purchaseBuilding(chemistryComplete, "chemical-lab")!;
@@ -684,7 +809,10 @@ describe("CHASE subject missions", () => {
     expect(codingComplete.rewardEvents).toContain("quiz-complete:computer-science");
     expect(codingComplete.rewardEvents).toContain("quiz-complete:chemistry");
     expect(codingComplete.coins).toBe(withChemicalLab.coins + 3 * 25 + 35);
-    expect(getVisibleTownBuildings(codingComplete).find((building) => building.id === "coding-workshop")?.status).toBe("available");
+    expect(
+      getVisibleTownBuildings(codingComplete).find((building) => building.id === "coding-workshop")
+        ?.status,
+    ).toBe("available");
 
     const withCodingStudio = purchaseBuilding(codingComplete, "coding-workshop")!;
     expect(withCodingStudio.townBuildings["coding-workshop"].completed).toBe(true);
@@ -746,8 +874,13 @@ describe("CHASE subject missions", () => {
     const completed = repairPowerStation(repaired);
 
     expect(repaired.repair).toBe(100);
-    expect(new Set(repaired.answered.filter((id) => QUESTIONS.find((question) => question.id === id)?.subject === "physics")).size)
-      .toBe(4);
+    expect(
+      new Set(
+        repaired.answered.filter(
+          (id) => QUESTIONS.find((question) => question.id === id)?.subject === "physics",
+        ),
+      ).size,
+    ).toBe(4);
     expect(completed?.rewardEvents).toContain("mission-complete:power-station");
     expect(repairPowerStation(completed!)).toBeNull();
   });
